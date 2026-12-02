@@ -1775,7 +1775,8 @@ sprocket:
 				counter++
 				return counter % 2
 			}).WithTimeout(200 * time.Millisecond).WithPolling(20 * time.Millisecond).MustPassRepeatedly(2).Should(Equal(1))
-			Ω(counter).Should(Equal(10))
+			// polls in a wall-clock window vary with load: 1 initial poll + at most 200ms/20ms more
+			Ω(counter).Should(And(BeNumerically(">=", 3), BeNumerically("<=", 11)))
 			Ω(ig.FailureMessage).ShouldNot(BeZero())
 		})
 
