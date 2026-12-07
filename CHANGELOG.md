@@ -1,6 +1,7 @@
 ## Unreleased
 
 ### Features
+- `ContainMap(expected)` succeeds if ACTUAL contains every key/value pair in EXPECTED (each entry checked as `HaveKeyWithValue` would, with all missing keys and mismatched values reported together). Thanks @AdamMagued (#762, #935) [25763b8]
 
 ### Fixes
 
