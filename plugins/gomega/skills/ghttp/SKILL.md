@@ -1,6 +1,6 @@
 ---
 name: ghttp
-description: The ghttp test HTTP server for testing HTTP clients — NewServer/NewTLSServer, AppendHandlers, the Verify* assertions (VerifyRequest/VerifyHeader/VerifyHeaderKV/VerifyJSON/VerifyForm/VerifyBasicAuth/VerifyContentType/VerifyBody), RespondWith/RespondWithJSONEncoded(Ptr), CombineHandlers, RouteToHandler for unordered MUXed routes, AllowUnhandledRequests, RoundTripper, and TLS. Use when testing code that makes outbound HTTP requests.
+description: The ghttp test HTTP server for testing HTTP clients — NewServer/NewTLSServer, AppendHandlers, the Verify* assertions (VerifyRequest/VerifyHeader/VerifyHeaderKV/VerifyJSON/VerifyForm/VerifyFormKV/VerifyFormFile/VerifyBasicAuth/VerifyContentType/VerifyBody), RespondWith/RespondWithJSONEncoded(Ptr), CombineHandlers, RouteToHandler for unordered MUXed routes, AllowUnhandledRequests, RoundTripper, and TLS. Use when testing code that makes outbound HTTP requests.
 ---
 
 # ghttp: testing HTTP clients
@@ -60,12 +60,13 @@ ghttp.VerifyBasicAuth("gopher", "tacoshell")
 ghttp.VerifyBody([]byte("raw body"))
 ghttp.VerifyJSON(`{"name":"foo"}`)                             // semantic JSON compare
 ghttp.VerifyJSONRepresenting(Sprocket{Name: "foo"})           // marshal obj, then compare
-ghttp.VerifyForm(url.Values{"q": []string{"x"}})              // parsed form values
+ghttp.VerifyForm(url.Values{"q": []string{"x"}})              // parsed form values (urlencoded or multipart)
 ghttp.VerifyFormKV("q", "x")                                  // convenience for one key
+ghttp.VerifyFormFile("upload", HaveSuffix(".json"), MatchJSON(`{}`)) // multipart file: filename and contents (string, []byte or matcher)
 ghttp.VerifyProtoRepresenting(expectedMsg)                     // protobuf body, proto.Equal compare
 ```
 
-The `path` argument to `VerifyRequest` is a string (exact match) or a Gomega matcher such as `MatchRegexp(...)` or `HavePrefix(...)` — *not* a `*regexp.Regexp` (that's `RouteToHandler`). The optional query string is parsed and compared as `url.Values`: parameter order doesn't matter, but the parameters must match exactly. `VerifyJSON`/`VerifyJSONRepresenting` also require the `application/json` mime type, and `VerifyProtoRepresenting` requires `Content-Type: application/x-protobuf`. You can write **your own** verify handler — pass any `http.HandlerFunc` that makes assertions against the `*http.Request`.
+The `path` argument to `VerifyRequest` is a string (exact match) or a Gomega matcher such as `MatchRegexp(...)` or `HavePrefix(...)` — *not* a `*regexp.Regexp` (that's `RouteToHandler`). The optional query string is parsed and compared as `url.Values`: parameter order doesn't matter, but the parameters must match exactly. `VerifyJSON`/`VerifyJSONRepresenting` also require the `application/json` mime type, and `VerifyProtoRepresenting` requires `Content-Type: application/x-protobuf`. Form verifiers parse the request and so consume its body: a `VerifyBody` after them won't see it. With several files under one key, `VerifyFormFile` passes if any one file matches. You can write **your own** verify handler — pass any `http.HandlerFunc` that makes assertions against the `*http.Request`.
 
 ## Combining handlers for one request
 

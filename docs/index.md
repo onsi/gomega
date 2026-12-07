@@ -2280,6 +2280,24 @@ Note that you can easily add your own verify handler into the mix.  Just pass in
 
 > It's important to understand that you must pass `AppendHandlers` **one** handler *per* incoming request (see [below](#handling-multiple-requests)).  In order to apply multiple handlers to a single request we must first combine them with `ghttp.CombineHandlers` and then pass that *one* wrapper handler in to `AppendHandlers`.
 
+### Verifying forms and file uploads
+
+`ghttp.VerifyForm(url.Values{...})` and `ghttp.VerifyFormKV(key, values...)` verify form values, whether they arrive in the URL, in an `application/x-www-form-urlencoded` body, or in a `multipart/form-data` body.  To verify an uploaded file use `ghttp.VerifyFormFile(key, filename, contents)`:
+
+```go
+server.AppendHandlers(
+    ghttp.CombineHandlers(
+        ghttp.VerifyRequest("POST", "/upload"),
+        ghttp.VerifyFormKV("title", "quarterly report"),
+        ghttp.VerifyFormFile("attachment", HaveSuffix(".json"), MatchJSON(`{"total": 42}`)),
+    ),
+)
+```
+
+`filename` is a string or a Gomega matcher.  `contents` is a string, a `[]byte`, or a Gomega matcher that receives the file's contents as a `string` (so `ContainSubstring`, `MatchJSON`, etc. all work).  If several files were uploaded under the same key, `VerifyFormFile` passes if any one of them satisfies both the filename and the contents; otherwise it fails and lists the filenames it received.
+
+> Parsing a form consumes the request body, so a `VerifyBody` placed after a form verifier in a `CombineHandlers` will not see the raw body.  Parsing is idempotent, so you can combine any number of `VerifyForm`, `VerifyFormKV` and `VerifyFormFile` handlers.
+
 ### Providing responses
 
 So far, we've only made assertions about the outgoing request.  Clients are also responsible for parsing responses and returning valid data.  Let's say that `FetchSprockets()` returns two things: a slice `[]Sprocket` and an `error`.  Here's what a happy path test that asserts the correct data is returned might look like:
