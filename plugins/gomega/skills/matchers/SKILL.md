@@ -84,6 +84,7 @@ Actual may be array/slice/map (and, on Go 1.23+, `iter.Seq`/`iter.Seq2` iterator
 - `HaveEach(element)` — every element matches (errors on empty collection).
 - `HaveKey(key)` — map has a matching key.
 - `HaveKeyWithValue(key, value)` — map has a matching key mapped to a matching value.
+- `ContainMap(expected)` — map (or `iter.Seq2`) has every key:value pair of the `expected` map or `iter.Seq2`, each checked as `HaveKeyWithValue` would be, with all missing keys and mismatched values reported together (extras allowed). Keys/values in `expected` may be matchers (use `map[string]any`/`map[any]any`); a `nil` value follows `Equal`'s rule (use `BeNil()`); nest `ContainMap` to match nested maps partially. Prefer it to several `HaveKeyWithValue` assertions.
 
 For deep/nested collection matching see `gomega:gstruct`; to compose element matchers see `gomega:composing-matchers`.
 

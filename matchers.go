@@ -486,6 +486,19 @@ func HaveKeyWithValue(key any, value any) types.GomegaMatcher {
 	}
 }
 
+// ContainMap succeeds if actual is a map or iter.Seq2 that has every key:value pair in expected
+// (also a map or iter.Seq2).  Actual may have additional entries.  Each expected entry is checked as
+// HaveKeyWithValue would check it, and every failure is reported together.  Keys and values are compared
+// with Equal() unless a matcher is passed in instead (which requires an interface key or value type):
+//
+//	Expect(map[string]int{"a": 1, "b": 2, "c": 3}).Should(ContainMap(map[string]int{"a": 1, "b": 2}))
+//	Expect(map[string]int{"a": 1, "b": 2}).Should(ContainMap(map[string]any{"a": BeNumerically(">", 0)}))
+func ContainMap(expected any) types.GomegaMatcher {
+	return &matchers.ContainMapMatcher{
+		Expected: expected,
+	}
+}
+
 // HaveField succeeds if actual is a struct and the value at the passed in field
 // matches the passed in matcher.  By default HaveField used Equal() to perform the match,
 // however a matcher can be passed in in stead.

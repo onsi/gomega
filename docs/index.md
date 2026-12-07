@@ -1426,6 +1426,46 @@ By default `HaveKeyWithValue()` uses the `Equal()` matcher under the hood to ass
 Ω(map[string]int{"Foo": 3, "BazFoo": 4}).Should(HaveKeyWithValue(MatchRegexp(`.+Foo$`), BeNumerically(">", 3)))
 ```
 
+#### ContainMap(expected any)
+
+```go
+Ω(ACTUAL).Should(ContainMap(EXPECTED))
+```
+
+succeeds if `ACTUAL` is a map (or, starting with Go 1.23, an iterator assignable to `iter.Seq2`) that contains every key:value pair in `EXPECTED`, which must also be a `map` or `iter.Seq2`.  `ACTUAL` may contain additional key:value pairs.  It is an error for either `ACTUAL` or `EXPECTED` to have any other type, including an untyped `nil`; a typed `nil` map is treated as empty.
+
+`ContainMap(EXPECTED)` is `HaveKeyWithValue(KEY, VALUE)` for every `KEY`:`VALUE` pair in `EXPECTED`, except that all the failures are reported together: the keys that are missing from `ACTUAL`, and the keys that are present but whose values do not match (along with the value matcher's failure message).
+
+Like `HaveKeyWithValue`, `ContainMap()` uses `Equal()` to match keys and values, and lets you use Gomega matchers instead:
+
+```go
+Ω(map[string]int{"Foo": 3, "Bar": 5, "Baz": 10}).Should(ContainMap(map[string]int{"Foo": 3, "Baz": 10}))
+Ω(map[string]int{"Foo": 3, "Bar": 5}).Should(ContainMap(map[string]any{"Bar": BeNumerically(">", 4)}))
+Ω(map[string]int{"Foo": 3, "BazFoo": 4}).Should(ContainMap(map[any]any{MatchRegexp(`.+Foo$`): BeNumerically(">", 3)}))
+```
+
+A few things to keep in mind:
+
+- To use matchers as values, `EXPECTED` must have an interface value type (e.g. `map[string]any`).  To use matchers as keys, it must have an interface key type (e.g. `map[any]int` or `map[any]any`).
+- Keys and values that are not matchers are compared with `Equal()`, so their types must match: `ContainMap(map[string]int{"count": 3})` does not match a `map[string]int64`.  Use `BeNumerically` when the types may differ: `ContainMap(map[string]any{"count": BeNumerically("==", 3)})`.
+- A `nil` value in `EXPECTED` is compared with `Equal()` like any other value, so it is an error if the corresponding value in `ACTUAL` is also `nil` (just as with `HaveKeyWithValue("err", nil)`).  Use `BeNil()` instead: `ContainMap(map[string]any{"err": BeNil()})`.
+- Each entry in `EXPECTED` is checked independently, so a single entry in `ACTUAL` may satisfy several entries in `EXPECTED`.
+
+`ContainMap` can itself be used as a value matcher to make partial assertions about nested maps:
+
+```go
+config := map[string]any{
+    "name": "gomega",
+    "server": map[string]any{
+        "port": 8080,
+        "tls":  true,
+    },
+}
+Ω(config).Should(ContainMap(map[string]any{
+    "server": ContainMap(map[string]any{"port": 8080}),
+}))
+```
+
 ### Working with Structs
 
 #### HaveField(field any, value any)
