@@ -7,6 +7,11 @@
 ### Fixes
 
 ### Maintenance
+- The minimum supported Go is now 1.26, the oldest supported Go release [187ddf0]
+- Update dependencies, notably ginkgo/v2 v2.35.0, golang.org/x/net v0.63.0, google.golang.org/protobuf v1.36.12, and go.yaml.in/yaml/v3 v3.0.6 [1f9f365]
+- Update GitHub Actions to actions/checkout@v7 and actions/setup-go@v7 [287f38b]
+- Remove Dependabot and CodeQL configuration [e992929]
+- Add `make deps-check`, `make deps-update` and `make deps` (scripts/deps.sh) for the dependency refresh [a1185e6]
 
 ## 1.44.0
 
