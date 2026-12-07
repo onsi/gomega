@@ -27,10 +27,10 @@ jobs:
       contents: write # push master, master-lite and the tag, create the GitHub release
     steps:
     # fetch-depth: 0 so the release commit can be merged onto master-lite's history.
-    - uses: actions/checkout@v5
+    - uses: actions/checkout@v7
       with:
         fetch-depth: 0
-    - uses: actions/setup-go@v6
+    - uses: actions/setup-go@v7
       with:
         go-version-file: 'go.mod'
     - run: scripts/release.sh "$BUMP"

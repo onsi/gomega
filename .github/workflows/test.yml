@@ -11,10 +11,10 @@ jobs:
     runs-on: ubuntu-latest
     name: Check modules
     steps:
-    - uses: actions/setup-go@v6
+    - uses: actions/setup-go@v7
       with:
         go-version: 'oldstable'
-    - uses: actions/checkout@v5
+    - uses: actions/checkout@v7
     - run: go mod tidy && git diff --exit-code go.mod go.sum
     # master is the full tree: it has tests and requires Ginkgo.  Releases ship a stripped tree on
     # master-lite, and merging that back would silently delete both; this says so plainly.
@@ -26,20 +26,20 @@ jobs:
         version: [ 'oldstable', 'stable' ]
     name: Go ${{ matrix.version }}
     steps:
-    - uses: actions/setup-go@v6
+    - uses: actions/setup-go@v7
       with:
         go-version: ${{ matrix.version }}
-    - uses: actions/checkout@v5
+    - uses: actions/checkout@v7
     - run: go vet ./...
     - run: go run github.com/onsi/ginkgo/v2/ginkgo -r --randomize-all --randomize-suites --race --trace --fail-on-pending --keep-going --label-filter="!network"
   lite:
     runs-on: ubuntu-latest
     name: Check the released (lite) tree
     steps:
-    - uses: actions/setup-go@v6
+    - uses: actions/setup-go@v7
       with:
         go-version: 'stable'
-    - uses: actions/checkout@v5
+    - uses: actions/checkout@v7
     # Releases ship the tree with the tests stripped out; this proves it still builds and still
     # doesn't require Ginkgo, on every push rather than on release day.
     - run: scripts/strip-tests.sh
