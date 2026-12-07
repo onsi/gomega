@@ -1544,13 +1544,13 @@ var _ = Describe("TestServer", func() {
 					http.Get(s.URL() + "/exhaust")
 				})
 				Expect(failures).Should(HaveLen(1))
-				Expect(failures[0]).Should(ContainSubstring("Received Unhandled Request: OrderedHandlers exhausted"))
+				Expect(failures[0]).Should(ContainSubstring("Received Unhandled Request: all 1 OrderedHandlers already used"))
 
 				failures = InterceptGomegaFailures(func() {
 					http.Get(s.URL() + "/exhaust")
 				})
 				Expect(failures).Should(HaveLen(1))
-				Expect(failures[0]).Should(ContainSubstring("Received Unhandled Request: OrderedHandlers exhausted"))
+				Expect(failures[0]).Should(ContainSubstring("Received Unhandled Request: all 1 OrderedHandlers already used"))
 			})
 
 			It("fails immediately when initialized with zero handlers", func() {
@@ -1560,7 +1560,7 @@ var _ = Describe("TestServer", func() {
 					http.Get(s.URL() + "/empty")
 				})
 				Expect(failures).Should(HaveLen(1))
-				Expect(failures[0]).Should(ContainSubstring("Received Unhandled Request: OrderedHandlers exhausted"))
+				Expect(failures[0]).Should(ContainSubstring("Received Unhandled Request: all 0 OrderedHandlers already used"))
 			})
 
 			It("still fails when exhausted even if unhandled requests are allowed", func() {
@@ -1577,7 +1577,7 @@ var _ = Describe("TestServer", func() {
 					http.Get(s.URL() + "/exhaust")
 				})
 				Expect(failures).Should(HaveLen(1))
-				Expect(failures[0]).Should(ContainSubstring("Received Unhandled Request: OrderedHandlers exhausted"))
+				Expect(failures[0]).Should(ContainSubstring("Received Unhandled Request: all 1 OrderedHandlers already used"))
 			})
 
 			It("handles concurrent requests safely without data races", func() {
@@ -1641,7 +1641,7 @@ var _ = Describe("TestServer", func() {
 					handler(httptest.NewRecorder(), httptest.NewRequest("GET", "/direct", nil))
 				})
 				Expect(failures).Should(HaveLen(1))
-				Expect(failures[0]).Should(ContainSubstring("Received Unhandled Request: OrderedHandlers exhausted"))
+				Expect(failures[0]).Should(ContainSubstring("Received Unhandled Request: all 1 OrderedHandlers already used"))
 			})
 
 			It("routes assertions through custom Gomega instance", func() {
@@ -1653,7 +1653,7 @@ var _ = Describe("TestServer", func() {
 
 				Expect(func() {
 					handler(httptest.NewRecorder(), httptest.NewRequest("GET", "/direct", nil))
-				}).Should(PanicWith(ContainSubstring("custom-gomega: Received Unhandled Request: OrderedHandlers exhausted")))
+				}).Should(PanicWith(ContainSubstring("custom-gomega: Received Unhandled Request: all 0 OrderedHandlers already used")))
 			})
 		})
 	})

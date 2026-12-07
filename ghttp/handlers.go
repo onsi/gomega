@@ -488,7 +488,7 @@ func (g GHTTPWithGomega) OrderedHandlers(handlers ...http.HandlerFunc) http.Hand
 
 		formatted, err := httputil.DumpRequest(req, true)
 		g.gomega.Expect(err).NotTo(HaveOccurred(), "Encountered error while dumping HTTP request")
-		g.gomega.Expect(string(formatted)).Should(BeNil(), "Received Unhandled Request: OrderedHandlers exhausted")
+		g.gomega.Expect(string(formatted)).Should(BeNil(), fmt.Sprintf("Received Unhandled Request: all %d OrderedHandlers already used", len(handlers)))
 	}
 }
 
