@@ -1,0 +1,21 @@
+# Maintainer targets; see "Maintaining dependencies" in CONTRIBUTING.md.  Nothing here commits or pushes.
+.PHONY: deps deps-check deps-update test vet
+
+# The weekly refresh: update everything, report what is left, run the gates.
+deps: deps-update deps-check
+	scripts/deps.sh gates
+
+# Read-only report; exits non-zero if anything needs attention.
+deps-check:
+	scripts/deps.sh check
+
+# Set the go directive to the oldest supported Go, update all dependencies and GitHub Actions.
+deps-update:
+	scripts/deps.sh update
+
+vet:
+	go vet ./...
+
+test:
+	go run github.com/onsi/ginkgo/v2/ginkgo -r -p --race
+	go test ./...
