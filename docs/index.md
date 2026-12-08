@@ -287,7 +287,7 @@ Gomega has support for making *asynchronous* assertions.  There are two function
 
 ### Eventually
 
-`Eventually` checks that an assertion *eventually* passes.  `Eventually` blocks when called and attempts an assertion periodically until it passes or a timeout occurs.  Both the timeout and polling interval are configurable as optional arguments:
+`Eventually` checks that an assertion *eventually* passes.  The assertion method (`Should`, `ShouldNot`, `To`, `ToNot`, `NotTo`) blocks and attempts the assertion periodically until it passes or a timeout occurs.  Both the timeout and polling interval are configurable as optional arguments:
 
 ```go
 Eventually(ACTUAL, (TIMEOUT), (POLLING_INTERVAL), (context.Context)).Should(MATCHER)
@@ -296,6 +296,8 @@ Eventually(ACTUAL, (TIMEOUT), (POLLING_INTERVAL), (context.Context)).Should(MATC
 The first optional argument is the timeout (which defaults to 1s), the second is the polling interval (which defaults to 10ms).  Both intervals can be specified as time.Duration, parsable duration strings (e.g. "100ms") or `float64` (in which case they are interpreted as seconds).  You can also provide a `context.Context` which - when cancelled - will instruct `Eventually` to stop and exit with a failure message.  You are also allowed to pass in the `context.Context` _first_ as `Eventually(ctx, ACTUAL)`.
 
 > As with synchronous assertions, you can annotate asynchronous assertions by passing either a format string and optional inputs or a function of type `func() string` after the `GomegaMatcher`.
+
+> Nothing happens until you call an assertion method: `Eventually(fn)` on its own, or with only configuration chained on (`Eventually(fn).WithContext(ctx)`), never calls `fn` and never fails.  The same goes for `Consistently`.  Go can't detect a value that is created and then ignored, so Gomega can't flag this at runtime, but the [ginkgolinter](https://github.com/nunnatsa/ginkgolinter) (also available in `golangci-lint`) reports it as a missing assertion.
 
 Alternatively, the timeout and polling interval can also be specified by chaining `Within` and `ProbeEvery` or `WithTimeout` and `WithPolling` to `Eventually`:
 
