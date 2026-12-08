@@ -16,6 +16,7 @@ Gomega supports whichever Go releases Go itself supports (the stable releases li
 - `make deps-check` - read-only report; exits non-zero if a direct dependency has a newer release, the `go` directive is not a patch release of the oldest supported Go, `govulncheck` finds something, or a GitHub Action in `.github/workflows` is behind its latest major.
 - `make deps-update` - sets the `go` directive to `go 1.N.0`, runs `go get -u ./...`, `go get -u -t ./...` and `go mod tidy` (which raise the directive to the lowest `1.N.x` the dependencies need; a dependency that needs a newer minor is reported and must be held in `HELD`), and bumps each action to its latest major.  It does not commit, test or push.
 - `make deps` - `scripts/deps.sh all`: `deps-update`, then `deps-check`, then the gates: `go vet`, `gofmt` on any Go file the run changed, `go mod tidy` is a no-op, the Ginkgo suite with `--race`, and `go test ./...`.
+- `make deps-audit` - run after committing the refresh.  Lists every file that differs from `origin/master` (`BASE=<ref>` picks another base), committed or not, and exits non-zero unless the change is nothing but dependency versions: `go.mod` and `go.sum`, the refs of pinned actions in the workflows, and lines added to `CHANGELOG.md`.  Its exit status decides whether the refresh may go to master without the owner.
 - `make vet` and `make test` run the vet and test gates on their own.
 
 The weekly run: `make deps`, review the diff, commit (add a `### Maintenance` entry under `## Unreleased` in `CHANGELOG.md`), and push when green.
