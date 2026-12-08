@@ -11,10 +11,10 @@ Your contributions to Gomega are essential for its long-term maintenance and imp
 
 ## Maintaining dependencies
 
-Gomega supports whichever Go releases Go itself supports (the stable releases listed at https://go.dev/dl/?mode=json - the newest two), and the `go` directive in `go.mod` is the oldest of them, as `go 1.N.0`.  `scripts/deps.sh`, wrapped by the Makefile, keeps that and every dependency current:
+Gomega supports whichever Go releases Go itself supports (the stable releases listed at https://go.dev/dl/?mode=json - the newest two), and the `go` directive in `go.mod` is the oldest of them, at the lowest patch release the dependencies need, as `go 1.N.x`.  `scripts/deps.sh`, wrapped by the Makefile, keeps that and every dependency current:
 
-- `make deps-check` - read-only report; exits non-zero if a direct dependency has a newer release, the `go` directive is not the oldest supported Go, `govulncheck` finds something, or a GitHub Action in `.github/workflows` is behind its latest major.
-- `make deps-update` - sets the `go` directive, runs `go get -u ./...`, `go get -u -t ./...` and `go mod tidy`, and bumps each action to its latest major.  It does not commit, test or push.
+- `make deps-check` - read-only report; exits non-zero if a direct dependency has a newer release, the `go` directive is not a patch release of the oldest supported Go, `govulncheck` finds something, or a GitHub Action in `.github/workflows` is behind its latest major.
+- `make deps-update` - sets the `go` directive to `go 1.N.0`, runs `go get -u ./...`, `go get -u -t ./...` and `go mod tidy` (which raise the directive to the lowest `1.N.x` the dependencies need; a dependency that needs a newer minor is reported and must be held in `HELD`), and bumps each action to its latest major.  It does not commit, test or push.
 - `make deps` - `scripts/deps.sh all`: `deps-update`, then `deps-check`, then the gates: `go vet`, `gofmt` on any Go file the run changed, `go mod tidy` is a no-op, the Ginkgo suite with `--race`, and `go test ./...`.
 - `make vet` and `make test` run the vet and test gates on their own.
 
