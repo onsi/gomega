@@ -3,6 +3,7 @@
 ### Features
 - `ContainMap(expected)` succeeds if ACTUAL contains every key/value pair in EXPECTED (each entry checked as `HaveKeyWithValue` would, with all missing keys and mismatched values reported together). Thanks @AdamMagued (#762, #935) [25763b8]
 - ghttp: `VerifyForm` and `VerifyFormKV` understand `multipart/form-data`, and new `VerifyFormFile` verifies uploaded files. Thanks @stareezy-1 (#363, #936) [e79118f]
+- ghttp: `OrderedHandlers(handlers...)` responds to successive calls on a route with each handler in turn, and fails once they are all used.  Thanks @AdamMagued (#594, #742, #938) [6fd6de9]
 - `HaveLen` and `HaveCap` accept a matcher as well as a count, e.g. `HaveLen(BeNumerically(">", 5))`.  Note: their parameter is now `any` rather than `int`, so code that stores `HaveLen` in a `func(int) types.GomegaMatcher` or does arithmetic on `HaveLenMatcher.Count` needs a small change.  Thanks @AdamMagued (#767, #939) [6375ae5]
 
 ### Fixes
