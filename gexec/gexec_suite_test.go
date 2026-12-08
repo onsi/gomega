@@ -14,7 +14,8 @@ func TestGexec(t *testing.T) {
 		gexec.CleanupBuildArtifacts()
 	})
 
-	// Allow for a slow child process startup or exit on loaded machines.
+	// gexec specs wait on real child processes, whose startup and exit can take well over a second
+	// even at low parallelism, so give Eventually more headroom than the 1s default.
 	SetDefaultEventuallyTimeout(5 * time.Second)
 	RegisterFailHandler(Fail)
 	RunSpecs(t, "Gexec Suite")
