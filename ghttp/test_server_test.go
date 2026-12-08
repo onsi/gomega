@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"fmt"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"regexp"
+	"strings"
 	"sync"
 
 	"github.com/onsi/gomega/gbytes"
@@ -747,6 +749,37 @@ var _ = Describe("TestServer", func() {
 					Expect(failures).Should(HaveLen(1))
 				})
 			})
+			When("encoded as multipart/form-data", func() {
+				BeforeEach(func() {
+					s.AppendHandlers(CombineHandlers(
+						VerifyRequest("POST", "/foo"),
+						VerifyForm(url.Values{
+							"users": []string{"user1", "user2"},
+							"group": []string{"users"},
+						}),
+					))
+				})
+
+				It("should verify form values", func() {
+					resp, err = postMultipart(s.URL()+"/foo", formValues, nil)
+					Expect(err).ShouldNot(HaveOccurred())
+				})
+
+				It("should ignore extra values and uploaded files", func() {
+					formValues.Add("extra", "value")
+					resp, err = postMultipart(s.URL()+"/foo", formValues, []upload{{"file", "a.txt", "hi"}})
+					Expect(err).ShouldNot(HaveOccurred())
+				})
+
+				It("fail on incorrect values", func() {
+					formValues.Set("group", "wheel")
+					failures := InterceptGomegaFailures(func() {
+						resp, err = postMultipart(s.URL()+"/foo", formValues, nil)
+					})
+					Expect(failures).Should(HaveLen(1))
+					Expect(failures[0]).Should(ContainSubstring("Form mismatch for key: group"))
+				})
+			})
 		})
 
 		Describe("VerifyFormKV", func() {
@@ -790,6 +823,189 @@ var _ = Describe("TestServer", func() {
 					})
 					Expect(failures).Should(HaveLen(1))
 				})
+			})
+			When("encoded as multipart/form-data", func() {
+				BeforeEach(func() {
+					s.AppendHandlers(CombineHandlers(
+						VerifyRequest("POST", "/foo"),
+						VerifyFormKV("users", "user1", "user2"),
+					))
+				})
+
+				It("verifies the form value", func() {
+					resp, err = postMultipart(s.URL()+"/foo", url.Values{"users": []string{"user1", "user2"}}, nil)
+					Expect(err).ShouldNot(HaveOccurred())
+				})
+
+				It("fails on mismatched values", func() {
+					failures := InterceptGomegaFailures(func() {
+						resp, err = postMultipart(s.URL()+"/foo", url.Values{"users": []string{"user1"}}, nil)
+					})
+					Expect(failures).Should(HaveLen(1))
+					Expect(failures[0]).Should(ContainSubstring("Form mismatch for key: users"))
+				})
+			})
+		})
+
+		Describe("VerifyFormFile", func() {
+			post := func(files ...upload) {
+				resp, err = postMultipart(s.URL()+"/foo", url.Values{"title": []string{"report"}}, files)
+			}
+
+			When("a single file is uploaded", func() {
+				It("verifies a string filename and string contents", func() {
+					s.AppendHandlers(VerifyFormFile("upload", "data.json", `{"a":1}`))
+					post(upload{"upload", "data.json", `{"a":1}`})
+					Expect(err).ShouldNot(HaveOccurred())
+				})
+
+				It("verifies []byte contents", func() {
+					s.AppendHandlers(VerifyFormFile("upload", "blob.bin", []byte{0, 1, 2, 255}))
+					post(upload{"upload", "blob.bin", string([]byte{0, 1, 2, 255})})
+					Expect(err).ShouldNot(HaveOccurred())
+				})
+
+				It("verifies matchers for filename and contents", func() {
+					s.AppendHandlers(VerifyFormFile("upload", HaveSuffix(".txt"), ContainSubstring("world")))
+					post(upload{"upload", "notes.txt", "hello world"})
+					Expect(err).ShouldNot(HaveOccurred())
+				})
+
+				It("passes file contents as a string so MatchJSON works", func() {
+					s.AppendHandlers(VerifyFormFile("upload", "data.json", MatchJSON(`{"a": 1, "b": [2]}`)))
+					post(upload{"upload", "data.json", `{"b":[2],"a":1}`})
+					Expect(err).ShouldNot(HaveOccurred())
+				})
+
+				It("fails on the wrong filename", func() {
+					s.AppendHandlers(VerifyFormFile("upload", "data.json", "x"))
+					failures := InterceptGomegaFailures(func() { post(upload{"upload", "other.json", "x"}) })
+					Expect(failures).Should(HaveLen(1))
+					Expect(failures[0]).Should(ContainSubstring(`Form file "upload" filename`))
+					Expect(failures[0]).Should(ContainSubstring("other.json"))
+					Expect(failures[0]).ShouldNot(ContainSubstring("contents"))
+				})
+
+				It("fails on the wrong contents", func() {
+					s.AppendHandlers(VerifyFormFile("upload", "data.json", "expected"))
+					failures := InterceptGomegaFailures(func() { post(upload{"upload", "data.json", "actual"}) })
+					Expect(failures).Should(HaveLen(1))
+					Expect(failures[0]).Should(ContainSubstring(`Form file "upload" contents`))
+					Expect(failures[0]).Should(ContainSubstring("actual"))
+				})
+
+				It("fails when a contents matcher does not match", func() {
+					s.AppendHandlers(VerifyFormFile("upload", "data.json", ContainSubstring("needle")))
+					failures := InterceptGomegaFailures(func() { post(upload{"upload", "data.json", "haystack"}) })
+					Expect(failures).Should(HaveLen(1))
+					Expect(failures[0]).Should(ContainSubstring(`Form file "upload" contents`))
+				})
+
+				It("fails when the key has no file", func() {
+					s.AppendHandlers(VerifyFormFile("upload", "data.json", "x"))
+					failures := InterceptGomegaFailures(func() { post(upload{"other", "data.json", "x"}) })
+					Expect(failures).Should(HaveLen(1))
+					Expect(failures[0]).Should(ContainSubstring(`Form has no file for key "upload"`))
+				})
+			})
+
+			When("several files share a key", func() {
+				It("passes if any one file satisfies both filename and contents", func() {
+					s.AppendHandlers(VerifyFormFile("docs", "b.txt", "bee"))
+					post(upload{"docs", "a.txt", "ay"}, upload{"docs", "b.txt", "bee"}, upload{"docs", "c.txt", "see"})
+					Expect(err).ShouldNot(HaveOccurred())
+				})
+
+				It("fails, listing the filenames, if no file satisfies both", func() {
+					s.AppendHandlers(VerifyFormFile("docs", "b.txt", "bee"))
+					failures := InterceptGomegaFailures(func() {
+						post(upload{"docs", "a.txt", "bee"}, upload{"docs", "b.txt", "wrong"})
+					})
+					Expect(failures).Should(HaveLen(1))
+					Expect(failures[0]).Should(ContainSubstring(`No file under form key "docs" with a matching filename has matching contents`))
+					Expect(failures[0]).Should(ContainSubstring(`["a.txt" "b.txt"]`))
+					Expect(failures[0]).Should(ContainSubstring("<string>: bee"))
+				})
+
+				It("fails when no filename matches", func() {
+					s.AppendHandlers(VerifyFormFile("docs", "z.txt", "bee"))
+					failures := InterceptGomegaFailures(func() {
+						post(upload{"docs", "a.txt", "bee"}, upload{"docs", "b.txt", "bee"})
+					})
+					Expect(failures).Should(HaveLen(1))
+					Expect(failures[0]).Should(ContainSubstring(`No file under form key "docs" has a matching filename`))
+					Expect(failures[0]).Should(ContainSubstring("<string>: z.txt"))
+				})
+
+				It("surfaces matcher errors when nothing matched", func() {
+					s.AppendHandlers(VerifyFormFile("docs", ContainSubstring(".json"), MatchJSON(`{}`)))
+					failures := InterceptGomegaFailures(func() {
+						post(upload{"docs", "a.json", "not json"}, upload{"docs", "b.json", "also not"})
+					})
+					Expect(failures).Should(HaveLen(1))
+					Expect(failures[0]).Should(ContainSubstring("should be valid JSON, but it is not"))
+				})
+			})
+
+			It("fails on a request that is not multipart", func() {
+				s.AppendHandlers(VerifyFormFile("upload", "data.json", "x"))
+				failures := InterceptGomegaFailures(func() {
+					resp, err = http.PostForm(s.URL()+"/foo", url.Values{"upload": []string{"x"}})
+				})
+				Expect(failures).Should(HaveLen(1))
+				Expect(failures[0]).Should(ContainSubstring("requires a multipart/form-data request"))
+				Expect(failures[0]).Should(ContainSubstring("application/x-www-form-urlencoded"))
+			})
+
+			It("fails at construction on a nil filename or contents", func() {
+				failures := InterceptGomegaFailures(func() { VerifyFormFile("upload", nil, "x") })
+				Expect(failures).Should(HaveLen(1))
+				Expect(failures[0]).Should(ContainSubstring("VerifyFormFile filename must be a string, a Gomega matcher"))
+				failures = InterceptGomegaFailures(func() { VerifyFormFile("upload", "x", nil) })
+				Expect(failures).Should(HaveLen(1))
+				Expect(failures[0]).Should(ContainSubstring("VerifyFormFile contents must be a string, a Gomega matcher"))
+			})
+
+			It("reports an unparseable multipart request exactly once", func() {
+				s.AppendHandlers(VerifyFormFile("upload", "data.json", "x"))
+				failures := InterceptGomegaFailures(func() {
+					resp, err = http.Post(s.URL()+"/foo", "multipart/form-data", strings.NewReader("junk"))
+				})
+				Expect(failures).Should(HaveLen(1))
+				Expect(failures[0]).Should(ContainSubstring("Could not parse the request's form"))
+			})
+
+			It("reports through a custom Gomega without a second panic failure", func() {
+				var messages []string
+				g := NewGomega(func(message string, _ ...int) { messages = append(messages, message) })
+				s.AppendHandlers(NewGHTTPWithGomega(g).VerifyFormFile("upload", "data.json", "x"))
+				failures := InterceptGomegaFailures(func() {
+					resp, err = http.Post(s.URL()+"/foo", "multipart/form-data", strings.NewReader("junk"))
+				})
+				Expect(failures).Should(BeEmpty())
+				Expect(messages).Should(HaveLen(1))
+				Expect(messages[0]).Should(ContainSubstring("Could not parse the request's form"))
+			})
+
+			It("consumes the body, so a later VerifyBody does not see it", func() {
+				s.AppendHandlers(CombineHandlers(
+					VerifyFormKV("title", "report"),
+					VerifyBody([]byte("anything")),
+				))
+				failures := InterceptGomegaFailures(func() { post() })
+				Expect(failures).Should(HaveLen(1))
+			})
+
+			It("works alongside VerifyForm and VerifyFormKV in one CombineHandlers", func() {
+				s.AppendHandlers(CombineHandlers(
+					VerifyRequest("POST", "/foo"),
+					VerifyForm(url.Values{"title": []string{"report"}}),
+					VerifyFormKV("title", "report"),
+					VerifyFormFile("upload", "data.json", MatchJSON(`{"a":1}`)),
+					VerifyFormFile("upload", HaveSuffix(".json"), ContainSubstring(`"a"`)),
+				))
+				post(upload{"upload", "data.json", `{"a":1}`})
+				Expect(err).ShouldNot(HaveOccurred())
 			})
 		})
 
@@ -1442,3 +1658,23 @@ var _ = Describe("TestServer", func() {
 		})
 	})
 })
+
+type upload struct{ field, filename, contents string }
+
+func postMultipart(endpoint string, values url.Values, files []upload) (*http.Response, error) {
+	body := &bytes.Buffer{}
+	w := multipart.NewWriter(body)
+	for key, vals := range values {
+		for _, val := range vals {
+			Expect(w.WriteField(key, val)).To(Succeed())
+		}
+	}
+	for _, f := range files {
+		part, err := w.CreateFormFile(f.field, f.filename)
+		Expect(err).NotTo(HaveOccurred())
+		_, err = part.Write([]byte(f.contents))
+		Expect(err).NotTo(HaveOccurred())
+	}
+	Expect(w.Close()).To(Succeed())
+	return http.Post(endpoint, w.FormDataContentType(), body)
+}

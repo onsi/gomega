@@ -6,11 +6,14 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io"
 	"maps"
+	"mime"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 
@@ -177,10 +180,20 @@ func (g GHTTPWithGomega) VerifyJSONRepresenting(object any) http.HandlerFunc {
 //
 // The request must contain *all* of the specified values, but it is allowed to have additional
 // form values beyond the passed in set.
+//
+// Both URL-encoded and multipart/form-data requests are supported.  For multipart requests only the
+// non-file fields are checked; use VerifyFormFile to verify uploaded files.
+//
+// Verifying a form parses the request, which consumes its body: a later VerifyBody in the same
+// CombineHandlers will not see the raw body.  Parsing is idempotent, so any number of form verifiers can be combined.
+//
+// If a key appears in both the query string and the body, net/http orders its values differently for urlencoded
+// and multipart requests, so VerifyFormKV with several values for such a key is order-sensitive.
 func (g GHTTPWithGomega) VerifyForm(values url.Values) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		err := r.ParseForm()
-		g.gomega.Expect(err).ShouldNot(HaveOccurred())
+		if !g.parseForm(r) {
+			return
+		}
 		for key, vals := range values {
 			g.gomega.Expect(r.Form[key]).Should(Equal(vals), "Form mismatch for key: %s", key)
 		}
@@ -192,6 +205,101 @@ func (g GHTTPWithGomega) VerifyForm(values url.Values) http.HandlerFunc {
 // It is a convenience wrapper around `VerifyForm` that lets you avoid having to create a `url.Values` object.
 func (g GHTTPWithGomega) VerifyFormKV(key string, values ...string) http.HandlerFunc {
 	return g.VerifyForm(url.Values{key: values})
+}
+
+// VerifyFormFile returns a handler that verifies a multipart/form-data request includes a file
+// uploaded under the form field key.
+//
+// filename is a string or a Gomega matcher.  contents is a string, a []byte, or a Gomega matcher;
+// matchers receive the file's contents as a string, so matchers like ContainSubstring and MatchJSON work.
+// Plain values are compared with Equal.
+//
+// If exactly one file was uploaded under key, a mismatch fails the test and says whether the filename
+// or the contents did not match.  If several files were uploaded under key, the verification passes if any one
+// of them satisfies both filename and contents; otherwise it fails and lists the filenames received.
+//
+// The test also fails if the request is not multipart/form-data or has no file under key.
+//
+// Verifying a file parses the request, which consumes its body: a later VerifyBody in the same
+// CombineHandlers will not see the raw body.  Parsing is idempotent, so VerifyForm, VerifyFormKV and
+// VerifyFormFile can be freely combined.
+func (g GHTTPWithGomega) VerifyFormFile(key string, filename any, contents any) http.HandlerFunc {
+	filenameExpected, filenameMatcher := g.formFileExpectation("filename", filename)
+	contentsExpected, contentsMatcher := g.formFileExpectation("contents", contents)
+	return func(w http.ResponseWriter, r *http.Request) {
+		mediaType, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
+		if !g.gomega.Expect(mediaType).Should(Equal("multipart/form-data"), "VerifyFormFile requires a multipart/form-data request") {
+			return
+		}
+		if !g.parseForm(r) {
+			return
+		}
+		keys := slices.Sorted(maps.Keys(r.MultipartForm.File))
+		if !g.gomega.Expect(keys).Should(ContainElement(key), "Form has no file for key %q", key) {
+			return
+		}
+		headers := r.MultipartForm.File[key]
+		names := make([]string, len(headers))
+		data := make([]string, len(headers))
+		for i, header := range headers {
+			names[i] = header.Filename
+			f, err := header.Open()
+			if !g.gomega.Expect(err).ShouldNot(HaveOccurred(), "Could not open form file %q", header.Filename) {
+				return
+			}
+			b, err := io.ReadAll(f)
+			f.Close()
+			if !g.gomega.Expect(err).ShouldNot(HaveOccurred(), "Could not read form file %q", header.Filename) {
+				return
+			}
+			data[i] = string(b)
+		}
+		if len(headers) == 1 {
+			if g.gomega.Expect(names[0]).Should(filenameMatcher, "Form file %q filename", key) {
+				g.gomega.Expect(data[0]).Should(contentsMatcher, "Form file %q contents", key)
+			}
+			return
+		}
+		if !g.gomega.Expect(names).Should(ContainElement(filenameExpected), "No file under form key %q has a matching filename", key) {
+			return
+		}
+		var candidates []string
+		for i := range names {
+			if ok, err := filenameMatcher.Match(names[i]); err == nil && ok {
+				candidates = append(candidates, data[i])
+			}
+		}
+		g.gomega.Expect(candidates).Should(ContainElement(contentsExpected), "No file under form key %q with a matching filename has matching contents.  Files received: %q", key, names)
+	}
+}
+
+// parseForm parses the request itself (not a copy) so that every verifier in a CombineHandlers sees the form.
+// It reports whether parsing succeeded.
+func (g GHTTPWithGomega) parseForm(r *http.Request) bool {
+	var err error
+	if mediaType, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); mediaType == "multipart/form-data" {
+		err = r.ParseMultipartForm(32 << 20)
+	} else {
+		err = r.ParseForm()
+	}
+	return g.gomega.Expect(err).ShouldNot(HaveOccurred(), "Could not parse the request's form")
+}
+
+// formFileExpectation returns the expectation to hand to Gomega (a matcher or a plain string, so failure
+// output reads naturally) along with a matcher for filtering files in the multi-file case.
+func (g GHTTPWithGomega) formFileExpectation(what string, expected any) (any, types.GomegaMatcher) {
+	switch v := expected.(type) {
+	case types.GomegaMatcher:
+		return v, v
+	case string:
+		return v, Equal(v)
+	case []byte:
+		if what == "contents" {
+			return string(v), Equal(string(v))
+		}
+	}
+	g.gomega.Expect(expected).Should(BeAssignableToTypeOf(""), "VerifyFormFile %s must be a string, a Gomega matcher or (for contents) a []byte, got %T", what, expected)
+	return "", Equal("")
 }
 
 // VerifyProtoRepresenting returns a handler that verifies that the body of the request is a valid protobuf
@@ -296,7 +404,7 @@ func (g GHTTPWithGomega) RespondWithJSONEncoded(statusCode int, object any, opti
 	if _, found := headers["Content-Type"]; !found {
 		headers["Content-Type"] = []string{"application/json"}
 	}
-	return RespondWith(statusCode, string(data), headers)
+	return g.RespondWith(statusCode, string(data), headers)
 }
 
 /*
@@ -430,6 +538,10 @@ func VerifyForm(values url.Values) http.HandlerFunc {
 
 func VerifyFormKV(key string, values ...string) http.HandlerFunc {
 	return NewGHTTPWithGomega(gomega.Default).VerifyFormKV(key, values...)
+}
+
+func VerifyFormFile(key string, filename any, contents any) http.HandlerFunc {
+	return NewGHTTPWithGomega(gomega.Default).VerifyFormFile(key, filename, contents)
 }
 
 func VerifyProtoRepresenting(expected protoiface.MessageV1) http.HandlerFunc {

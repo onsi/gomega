@@ -66,14 +66,14 @@ String matchers accept `string`/`[]byte`/`Stringer`. The `args...` forms run `fm
 - `MatchJSON(expected)` — actual and expected are the same JSON object (ignores whitespace/formatting/key order).
 - `MatchXML(expected)` — actual and expected are the same XML object (ignores whitespace/formatting).
 - `MatchYAML(expected)` — actual and expected are the same YAML object (ignores whitespace/formatting/key order).
-- `HaveLen(count)` — string (or collection) has the given length.
+- `HaveLen(count)` — string (or collection) has the given length; `count` may also be a matcher applied to the `int` length, e.g. `HaveLen(BeNumerically(">", 0))`.
 
 ## Working with Collections
 
 Actual may be array/slice/map (and, on Go 1.23+, `iter.Seq`/`iter.Seq2` iterators). For maps, element matchers search **values**. Elements passed in may themselves be matchers.
 
-- `HaveLen(count)` — length is `count`.
-- `HaveCap(count)` — capacity is `count` (array/chan/slice).
+- `HaveLen(count)` — length is `count`, or pass a matcher applied to the `int` length: `HaveLen(BeNumerically(">=", 3))`. Use `BeNumerically`, not `Equal(int64(n))`, which never matches.
+- `HaveCap(count)` — capacity is `count` (array/chan/slice); like `HaveLen`, `count` may be a matcher: `HaveCap(BeNumerically(">", 5))`.
 - `BeEmpty()` — length zero.
 - `ContainElement(element, [&pointer])` — contains a matching element. With a pointer second arg, **extracts** matches into it (scalar for one, slice/map for many).
 - `ContainElements(elements...)` — contains all of the given elements (order-independent; extras allowed). Pass a single slice arg if needed.
@@ -84,6 +84,7 @@ Actual may be array/slice/map (and, on Go 1.23+, `iter.Seq`/`iter.Seq2` iterator
 - `HaveEach(element)` — every element matches (errors on empty collection).
 - `HaveKey(key)` — map has a matching key.
 - `HaveKeyWithValue(key, value)` — map has a matching key mapped to a matching value.
+- `ContainMap(expected)` — map (or `iter.Seq2`) has every key:value pair of the `expected` map or `iter.Seq2`, each checked as `HaveKeyWithValue` would be, with all missing keys and mismatched values reported together (extras allowed). Keys/values in `expected` may be matchers (use `map[string]any`/`map[any]any`); a `nil` value follows `Equal`'s rule (use `BeNil()`); nest `ContainMap` to match nested maps partially. Prefer it to several `HaveKeyWithValue` assertions.
 
 For deep/nested collection matching see `gomega:gstruct`; to compose element matchers see `gomega:composing-matchers`.
 

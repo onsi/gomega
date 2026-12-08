@@ -1,10 +1,18 @@
 ## Unreleased
 
 ### Features
+- `ContainMap(expected)` succeeds if ACTUAL contains every key/value pair in EXPECTED (each entry checked as `HaveKeyWithValue` would, with all missing keys and mismatched values reported together). Thanks @AdamMagued (#762, #935) [25763b8]
+- ghttp: `VerifyForm` and `VerifyFormKV` understand `multipart/form-data`, and new `VerifyFormFile` verifies uploaded files. Thanks @stareezy-1 (#363, #936) [e79118f]
 
 ### Fixes
+- gmeasure: the sampling-duration spec asserts a deterministic bound on the number of samples instead of a timing-sensitive approximation (#942) [ed4bea1]
 
 ### Maintenance
+- The minimum supported Go is now 1.26, the oldest supported Go release [187ddf0]
+- Update dependencies, notably ginkgo/v2 v2.35.0, golang.org/x/net v0.63.0, google.golang.org/protobuf v1.36.12, and go.yaml.in/yaml/v3 v3.0.6 [1f9f365]
+- Update GitHub Actions to actions/checkout@v7 and actions/setup-go@v7 [287f38b]
+- Remove Dependabot and CodeQL configuration [e992929]
+- Add `make deps-check`, `make deps-update` and `make deps` (scripts/deps.sh) for the dependency refresh [a1185e6]
 
 ## 1.44.0
 
