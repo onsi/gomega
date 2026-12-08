@@ -3,8 +3,12 @@
 ### Features
 - `ContainMap(expected)` succeeds if ACTUAL contains every key/value pair in EXPECTED (each entry checked as `HaveKeyWithValue` would, with all missing keys and mismatched values reported together). Thanks @AdamMagued (#762, #935) [25763b8]
 - ghttp: `VerifyForm` and `VerifyFormKV` understand `multipart/form-data`, and new `VerifyFormFile` verifies uploaded files. Thanks @stareezy-1 (#363, #936) [e79118f]
+- `HaveLen` and `HaveCap` accept a matcher as well as a count, e.g. `HaveLen(BeNumerically(">", 5))`.  Note: their parameter is now `any` rather than `int`, so code that stores `HaveLen` in a `func(int) types.GomegaMatcher` or does arithmetic on `HaveLenMatcher.Count` needs a small change.  Thanks @AdamMagued (#767, #939) [6375ae5]
 
 ### Fixes
+- format: truncated string diffs are sliced by character rather than by byte, so multi-byte (accented, CJK, emoji) strings are no longer garbled, and `CharactersAroundMismatchToInclude = 0` no longer panics.  Thanks @b84330808 (#940, #941) [e4e2e59]
+- format: formatting a map no longer panics with an index out of range if the map changes while it is being formatted.  Concurrent map access is still a data race in the caller (#855).  Thanks @AdamMagued (#937) [57758f4]
+- gexec: the early-exit specs assert that the wait short-circuited instead of timing child processes, fixing flakes.  Thanks @businessdeveloper69 (#942, #943) [782b8a1]
 - gmeasure: the sampling-duration spec asserts a deterministic bound on the number of samples instead of a timing-sensitive approximation (#942) [ed4bea1]
 
 ### Maintenance
