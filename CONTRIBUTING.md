@@ -15,10 +15,14 @@ Gomega supports whichever Go releases Go itself supports (the stable releases li
 
 - `make deps-check` - read-only report; exits non-zero if a direct dependency has a newer release, the `go` directive is not the oldest supported Go, `govulncheck` finds something, or a GitHub Action in `.github/workflows` is behind its latest major.
 - `make deps-update` - sets the `go` directive, runs `go get -u ./...`, `go get -u -t ./...` and `go mod tidy`, and bumps each action to its latest major.  It does not commit, test or push.
-- `make deps` - `deps-update`, then `deps-check`, then the gates: `go vet`, `gofmt` on any Go file the run changed, `go mod tidy` is a no-op, the Ginkgo suite with `--race`, and `go test ./...`.
+- `make deps` - `scripts/deps.sh all`: `deps-update`, then `deps-check`, then the gates: `go vet`, `gofmt` on any Go file the run changed, `go mod tidy` is a no-op, the Ginkgo suite with `--race`, and `go test ./...`.
 - `make vet` and `make test` run the vet and test gates on their own.
 
 The weekly run: `make deps`, review the diff, commit (add a `### Maintenance` entry under `## Unreleased` in `CHANGELOG.md`), and push when green.
+
+There is one exit-code contract.  `make deps` runs `scripts/deps.sh all`: update (a failure stops the run), then check, then the gates, and it always shows the check and gate results.  It exits non-zero if any of the three failed, so a zero exit means everything passed.  A lookup that fails never reads as clean: a missing or unauthenticated `gh`, a `gh api` failure such as a rate limit, a latest release tag that is not `vN`, or `govulncheck` failing to run are all reported as needing attention.  `DEPS_SKIP_ACTIONS=1` skips the GitHub Actions section on purpose, with a note.
+
+Modules held in `HELD` in `scripts/deps.sh`, and the "can drop the hold" reports, need a decision each week: keep the hold, or drop it and update.
 
 If you're a committer, check out RELEASING.md to learn how to cut a release.
 
