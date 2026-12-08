@@ -5,6 +5,7 @@
 - ghttp: `VerifyForm` and `VerifyFormKV` understand `multipart/form-data`, and new `VerifyFormFile` verifies uploaded files. Thanks @stareezy-1 (#363, #936) [e79118f]
 
 ### Fixes
+- gmeasure: the sampling-duration spec asserts a deterministic bound on the number of samples instead of a timing-sensitive approximation (#942) [ed4bea1]
 
 ### Maintenance
 - The minimum supported Go is now 1.26, the oldest supported Go release [187ddf0]
