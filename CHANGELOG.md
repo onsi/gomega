@@ -11,6 +11,7 @@
 - format: formatting a map no longer panics with an index out of range if the map changes while it is being formatted.  Concurrent map access is still a data race in the caller (#855).  Thanks @AdamMagued (#937) [57758f4]
 - gexec: the early-exit specs assert that the wait short-circuited instead of timing child processes, fixing flakes.  Thanks @businessdeveloper69 (#942, #943) [782b8a1]
 - gmeasure: the sampling-duration spec asserts a deterministic bound on the number of samples instead of a timing-sensitive approximation (#942) [ed4bea1]
+- ghttp: `GHTTPWithGomega.RespondWithJSONEncoded` reports failures through its own Gomega instance rather than the global one [820ad4d]
 
 ### Maintenance
 - The minimum supported Go is now 1.26, the oldest supported Go release [187ddf0]
@@ -18,6 +19,7 @@
 - Update GitHub Actions to actions/checkout@v7 and actions/setup-go@v7 [287f38b]
 - Remove Dependabot and CodeQL configuration [e992929]
 - Add `make deps-check`, `make deps-update` and `make deps` (scripts/deps.sh) for the dependency refresh [a1185e6]
+- gomega plugin: the ghttp skill corrects `VerifyRequest`'s path argument (a string or matcher, not a regexp) and `WrapHandler`'s ordering, and documents `VerifyHost`, `VerifyMimeType`, `VerifyProtoRepresenting`, `RespondWithProto` and `NewGHTTPWithGomega` [ffdf93e]
 
 ## 1.44.0
 
