@@ -287,7 +287,7 @@ Gomega has support for making *asynchronous* assertions.  There are two function
 
 ### Eventually
 
-`Eventually` checks that an assertion *eventually* passes.  `Eventually` blocks when called and attempts an assertion periodically until it passes or a timeout occurs.  Both the timeout and polling interval are configurable as optional arguments:
+`Eventually` checks that an assertion *eventually* passes.  The assertion method (`Should`, `ShouldNot`, `To`, `ToNot`, `NotTo`) blocks and attempts the assertion periodically until it passes or a timeout occurs.  Both the timeout and polling interval are configurable as optional arguments:
 
 ```go
 Eventually(ACTUAL, (TIMEOUT), (POLLING_INTERVAL), (context.Context)).Should(MATCHER)
@@ -296,6 +296,8 @@ Eventually(ACTUAL, (TIMEOUT), (POLLING_INTERVAL), (context.Context)).Should(MATC
 The first optional argument is the timeout (which defaults to 1s), the second is the polling interval (which defaults to 10ms).  Both intervals can be specified as time.Duration, parsable duration strings (e.g. "100ms") or `float64` (in which case they are interpreted as seconds).  You can also provide a `context.Context` which - when cancelled - will instruct `Eventually` to stop and exit with a failure message.  You are also allowed to pass in the `context.Context` _first_ as `Eventually(ctx, ACTUAL)`.
 
 > As with synchronous assertions, you can annotate asynchronous assertions by passing either a format string and optional inputs or a function of type `func() string` after the `GomegaMatcher`.
+
+> Nothing happens until you call an assertion method: `Eventually(fn)` on its own, or with only configuration chained on (`Eventually(fn).WithContext(ctx)`), never calls `fn` and never fails.  The same goes for `Consistently`.  Go can't detect a value that is created and then ignored, so Gomega can't flag this at runtime, but the [ginkgolinter](https://github.com/nunnatsa/ginkgolinter) (also available in `golangci-lint`) reports it as a missing assertion.
 
 Alternatively, the timeout and polling interval can also be specified by chaining `Within` and `ProbeEvery` or `WithTimeout` and `WithPolling` to `Eventually`:
 
@@ -647,7 +649,7 @@ var _ = Describe("Turbo-encabulator", func() {
         teComponents, err := turboEncabulator.GetComponents()
         Expect(err).NotTo(HaveOccurred())
 
-        Expect(teComponents).To(HaveLen(components))
+        Expect(teComponents).To(HaveLen(len(components)))
         for _, component := range components {
             Expect(teComponents).To(ContainElement(component))
         }
@@ -669,7 +671,7 @@ func assertTurboEncabulatorContains(components ...string) {
     teComponents, err := turboEncabulator.GetComponents()
     Expect(err).NotTo(HaveOccurred())
 
-    Expect(teComponents).To(HaveLen(components))
+    Expect(teComponents).To(HaveLen(len(components)))
     for _, component := range components {
         Expect(teComponents).To(ContainElement(component))
     }
@@ -687,7 +689,7 @@ func assertTurboEncabulatorContains(components ...string) {
     teComponents, err := turboEncabulator.GetComponents()
     ExpectWithOffset(1, err).NotTo(HaveOccurred())
 
-    ExpectWithOffset(1, teComponents).To(HaveLen(components))
+    ExpectWithOffset(1, teComponents).To(HaveLen(len(components)))
     for _, component := range components {
       ExpectWithOffset(1, teComponents).To(ContainElement(component))
     }
@@ -703,7 +705,7 @@ func assertTurboEncabulatorContains(components ...string) {
     teComponents, err := turboEncabulator.GetComponents()
     Expect(err).WithOffset(1).NotTo(HaveOccurred())
 
-    Expect(teComponents).WithOffset(1).To(HaveLen(components))
+    Expect(teComponents).WithOffset(1).To(HaveLen(len(components)))
     for _, component := range components {
       Expect(teComponents).WithOffset(1).To(ContainElement(component))
     }
@@ -1160,21 +1162,39 @@ It is an error for either `ACTUAL` or `EXPECTED` to be invalid YAML.
 
 succeeds if `ACTUAL` is, in fact, empty. `ACTUAL` must be of type `string`, `array`, `map`, `chan`, or `slice`. Starting with Go 1.23, `ACTUAL` can be also an iterator assignable to `iter.Seq` or `iter.Seq2`. It is an error for `ACTUAL` to have any other type.
 
-#### HaveLen(count int)
+#### HaveLen(count any)
 
 ```go
 Ω(ACTUAL).Should(HaveLen(INT))
+Ω(ACTUAL).Should(HaveLen(MATCHER))
 ```
 
 succeeds if the length of `ACTUAL` is `INT`. `ACTUAL` must be of type `string`, `array`, `map`, `chan`, or `slice`.  Starting with Go 1.23, `ACTUAL` can be also an iterator assignable to `iter.Seq` or `iter.Seq2`. It is an error for `ACTUAL` to have any other type.
 
-#### HaveCap(count int)
+`count` may be any integer type, or a matcher that is applied to the length of `ACTUAL` (an `int`).  For example:
+
+```go
+Ω([]int{1, 2, 3}).Should(HaveLen(BeNumerically(">=", 2)))
+```
+
+Prefer `BeNumerically` over `Equal` when passing a matcher: the length is always an `int`, so `HaveLen(Equal(int64(3)))` will never match.  It is an error for `count` to be anything other than an integer or a matcher.
+
+#### HaveCap(count any)
 
 ```go
 Ω(ACTUAL).Should(HaveCap(INT))
+Ω(ACTUAL).Should(HaveCap(MATCHER))
 ```
 
 succeeds if the capacity of `ACTUAL` is `INT`. `ACTUAL` must be of type `array`, `chan`, or `slice`.  It is an error for it to have any other type.
+
+As with `HaveLen`, `count` may be any integer type, or a matcher that is applied to the capacity of `ACTUAL` (an `int`).  For example:
+
+```go
+Ω(make([]int, 0, 10)).Should(HaveCap(BeNumerically(">", 5)))
+```
+
+Prefer `BeNumerically` over `Equal` when passing a matcher: `HaveCap(Equal(int64(10)))` will never match.  It is an error for `count` to be anything other than an integer or a matcher.
 
 #### ContainElement(element any)
 
@@ -1424,6 +1444,46 @@ By default `HaveKeyWithValue()` uses the `Equal()` matcher under the hood to ass
 
 ```go
 Ω(map[string]int{"Foo": 3, "BazFoo": 4}).Should(HaveKeyWithValue(MatchRegexp(`.+Foo$`), BeNumerically(">", 3)))
+```
+
+#### ContainMap(expected any)
+
+```go
+Ω(ACTUAL).Should(ContainMap(EXPECTED))
+```
+
+succeeds if `ACTUAL` is a map (or, starting with Go 1.23, an iterator assignable to `iter.Seq2`) that contains every key:value pair in `EXPECTED`, which must also be a `map` or `iter.Seq2`.  `ACTUAL` may contain additional key:value pairs.  It is an error for either `ACTUAL` or `EXPECTED` to have any other type, including an untyped `nil`; a typed `nil` map is treated as empty.
+
+`ContainMap(EXPECTED)` is `HaveKeyWithValue(KEY, VALUE)` for every `KEY`:`VALUE` pair in `EXPECTED`, except that all the failures are reported together: the keys that are missing from `ACTUAL`, and the keys that are present but whose values do not match (along with the value matcher's failure message).
+
+Like `HaveKeyWithValue`, `ContainMap()` uses `Equal()` to match keys and values, and lets you use Gomega matchers instead:
+
+```go
+Ω(map[string]int{"Foo": 3, "Bar": 5, "Baz": 10}).Should(ContainMap(map[string]int{"Foo": 3, "Baz": 10}))
+Ω(map[string]int{"Foo": 3, "Bar": 5}).Should(ContainMap(map[string]any{"Bar": BeNumerically(">", 4)}))
+Ω(map[string]int{"Foo": 3, "BazFoo": 4}).Should(ContainMap(map[any]any{MatchRegexp(`.+Foo$`): BeNumerically(">", 3)}))
+```
+
+A few things to keep in mind:
+
+- To use matchers as values, `EXPECTED` must have an interface value type (e.g. `map[string]any`).  To use matchers as keys, it must have an interface key type (e.g. `map[any]int` or `map[any]any`).
+- Keys and values that are not matchers are compared with `Equal()`, so their types must match: `ContainMap(map[string]int{"count": 3})` does not match a `map[string]int64`.  Use `BeNumerically` when the types may differ: `ContainMap(map[string]any{"count": BeNumerically("==", 3)})`.
+- A `nil` value in `EXPECTED` is compared with `Equal()` like any other value, so it is an error if the corresponding value in `ACTUAL` is also `nil` (just as with `HaveKeyWithValue("err", nil)`).  Use `BeNil()` instead: `ContainMap(map[string]any{"err": BeNil()})`.
+- Each entry in `EXPECTED` is checked independently, so a single entry in `ACTUAL` may satisfy several entries in `EXPECTED`.
+
+`ContainMap` can itself be used as a value matcher to make partial assertions about nested maps:
+
+```go
+config := map[string]any{
+    "name": "gomega",
+    "server": map[string]any{
+        "port": 8080,
+        "tls":  true,
+    },
+}
+Ω(config).Should(ContainMap(map[string]any{
+    "server": ContainMap(map[string]any{"port": 8080}),
+}))
 ```
 
 ### Working with Structs
@@ -2240,6 +2300,24 @@ Note that you can easily add your own verify handler into the mix.  Just pass in
 
 > It's important to understand that you must pass `AppendHandlers` **one** handler *per* incoming request (see [below](#handling-multiple-requests)).  In order to apply multiple handlers to a single request we must first combine them with `ghttp.CombineHandlers` and then pass that *one* wrapper handler in to `AppendHandlers`.
 
+### Verifying forms and file uploads
+
+`ghttp.VerifyForm(url.Values{...})` and `ghttp.VerifyFormKV(key, values...)` verify form values, whether they arrive in the URL, in an `application/x-www-form-urlencoded` body, or in a `multipart/form-data` body.  To verify an uploaded file use `ghttp.VerifyFormFile(key, filename, contents)`:
+
+```go
+server.AppendHandlers(
+    ghttp.CombineHandlers(
+        ghttp.VerifyRequest("POST", "/upload"),
+        ghttp.VerifyFormKV("title", "quarterly report"),
+        ghttp.VerifyFormFile("attachment", HaveSuffix(".json"), MatchJSON(`{"total": 42}`)),
+    ),
+)
+```
+
+`filename` is a string or a Gomega matcher.  `contents` is a string, a `[]byte`, or a Gomega matcher that receives the file's contents as a `string` (so `ContainSubstring`, `MatchJSON`, etc. all work).  If several files were uploaded under the same key, `VerifyFormFile` passes if any one of them satisfies both the filename and the contents; otherwise it fails and lists the filenames it received.
+
+> Parsing a form consumes the request body, so a `VerifyBody` placed after a form verifier in a `CombineHandlers` will not see the raw body.  Parsing is idempotent, so you can combine any number of `VerifyForm`, `VerifyFormKV` and `VerifyFormFile` handlers.
+
 ### Providing responses
 
 So far, we've only made assertions about the outgoing request.  Clients are also responsible for parsing responses and returning valid data.  Let's say that `FetchSprockets()` returns two things: a slice `[]Sprocket` and an `error`.  Here's what a happy path test that asserts the correct data is returned might look like:
@@ -2506,6 +2584,19 @@ Describe("CRUDing sprockes", func() {
 Here, saving a sprocket triggers authentication, which is handled by the registered `RouteToHandler` handler whereas fetching the list of sprockets does not.
 
 > `RouteToHandler` can take either a string as a route (as seen in this example) or a `regexp.Regexp`.
+
+If you need a routed endpoint to respond with different handlers on successive requests to the same route, use `ghttp.OrderedHandlers`:
+
+```go
+server.RouteToHandler("GET", "/foo/bar", ghttp.OrderedHandlers(
+    ghttp.RespondWithJSONEncoded(http.StatusOK, map[string]int{"data": 1}),
+    ghttp.RespondWithJSONEncoded(http.StatusOK, map[string]int{"data": 2}),
+))
+```
+
+Each successive request invokes the next handler in order. Once all configured handlers are exhausted, subsequent requests fail with an unhandled request assertion.
+
+Note that `SetAllowUnhandledRequests` does not apply here: the route is still handled, so an exhausted `OrderedHandlers` fails the test. Construct `OrderedHandlers` in a `BeforeEach` (or `It`) so each spec starts from the first handler.
 
 ### Allowing unhandled requests
 

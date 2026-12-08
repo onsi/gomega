@@ -1,6 +1,6 @@
 ---
 name: ghttp
-description: The ghttp test HTTP server for testing HTTP clients — NewServer/NewTLSServer, AppendHandlers, the Verify* assertions (VerifyRequest/VerifyHeader/VerifyHeaderKV/VerifyJSON/VerifyForm/VerifyBasicAuth/VerifyContentType/VerifyBody), RespondWith/RespondWithJSONEncoded(Ptr), CombineHandlers, RouteToHandler for unordered MUXed routes, AllowUnhandledRequests, RoundTripper, and TLS. Use when testing code that makes outbound HTTP requests.
+description: The ghttp test HTTP server for testing HTTP clients — NewServer/NewTLSServer, AppendHandlers, the Verify* assertions (VerifyRequest/VerifyHeader/VerifyHeaderKV/VerifyJSON/VerifyForm/VerifyFormKV/VerifyFormFile/VerifyBasicAuth/VerifyContentType/VerifyBody), RespondWith/RespondWithJSONEncoded(Ptr), CombineHandlers, RouteToHandler for unordered MUXed routes, OrderedHandlers for per-route response sequences, AllowUnhandledRequests, RoundTripper, and TLS. Use when testing code that makes outbound HTTP requests.
 ---
 
 # ghttp: testing HTTP clients
@@ -39,7 +39,7 @@ server.AppendHandlers(
 ```
 
 **Gotchas (the core mental model):**
-- **AppendHandlers is strictly ordered.** Requests must arrive in exactly the registered order.
+- **AppendHandlers is strictly ordered.** Requests must arrive in exactly the registered order (for per-route ordering see `OrderedHandlers` below).
 - **Each handler handles exactly one request.** To run several checks against a *single* request, combine them with `ghttp.CombineHandlers` (below).
 - **The request count is asserted by default.** If the client sends more requests than there are handlers (or hits an unregistered route), the test fails. Guard the trivial false-positive (client made no request) with `Expect(server.ReceivedRequests()).To(HaveLen(1))`.
 
@@ -50,18 +50,23 @@ These return handlers that fail the test if the request doesn't match:
 ```go
 ghttp.VerifyRequest("GET", "/sprockets")                       // method + path
 ghttp.VerifyRequest("GET", "/sprockets", "category=encabulators") // + RawQuery
+ghttp.VerifyRequest("GET", MatchRegexp(`^/sprockets/\d+$`))     // path via a matcher
 ghttp.VerifyHeader(http.Header{"X-API-Version": []string{"1.0"}})
 ghttp.VerifyHeaderKV("X-API-Version", "1.0")                   // convenience for one key
-ghttp.VerifyContentType("application/json")
+ghttp.VerifyHost("api.example.com")                            // req.Host; string or matcher
+ghttp.VerifyContentType("application/json")                    // exact Content-Type, params included
+ghttp.VerifyMimeType("application/json")                       // ignores params like "; charset=utf-8"
 ghttp.VerifyBasicAuth("gopher", "tacoshell")
 ghttp.VerifyBody([]byte("raw body"))
 ghttp.VerifyJSON(`{"name":"foo"}`)                             // semantic JSON compare
 ghttp.VerifyJSONRepresenting(Sprocket{Name: "foo"})           // marshal obj, then compare
-ghttp.VerifyForm(url.Values{"q": []string{"x"}})              // parsed form values
+ghttp.VerifyForm(url.Values{"q": []string{"x"}})              // parsed form values (urlencoded or multipart)
 ghttp.VerifyFormKV("q", "x")                                  // convenience for one key
+ghttp.VerifyFormFile("upload", HaveSuffix(".json"), MatchJSON(`{}`)) // multipart file: filename and contents (string, []byte or matcher)
+ghttp.VerifyProtoRepresenting(expectedMsg)                     // protobuf body, proto.Equal compare
 ```
 
-The `path` argument to `VerifyRequest` accepts a string or a `*regexp.Regexp`. You can write **your own** verify handler — pass any `http.HandlerFunc` that makes assertions against the `*http.Request`.
+The `path` argument to `VerifyRequest` is a string (exact match) or a Gomega matcher such as `MatchRegexp(...)` or `HavePrefix(...)` — *not* a `*regexp.Regexp` (that's `RouteToHandler`). The optional query string is parsed and compared as `url.Values`: parameter order doesn't matter, but the parameters must match exactly. `VerifyJSON`/`VerifyJSONRepresenting` also require the `application/json` mime type, and `VerifyProtoRepresenting` requires `Content-Type: application/x-protobuf`. Form verifiers parse the request and so consume its body: a `VerifyBody` after them won't see it. With several files under one key, `VerifyFormFile` passes if any one file matches. You can write **your own** verify handler — pass any `http.HandlerFunc` that makes assertions against the `*http.Request`.
 
 ## Combining handlers for one request
 
@@ -81,12 +86,15 @@ server.AppendHandlers(
 ## Providing responses
 
 ```go
-ghttp.RespondWith(http.StatusOK, `[{"name":"foo"}]`)          // status + body (+ optional http.Header)
+ghttp.RespondWith(http.StatusOK, `[{"name":"foo"}]`)          // status + body (string or []byte) (+ optional http.Header)
 ghttp.RespondWith(http.StatusOK, body, http.Header{"X-Foo": []string{"bar"}})
 ghttp.RespondWithJSONEncoded(http.StatusOK, anyObject)        // JSON-encodes the object for you
 ghttp.RespondWithJSONEncodedPtr(&statusCode, &object)         // reads through pointers at request time
-ghttp.RespondWithPtr(&statusCode, &body)
+ghttp.RespondWithPtr(&statusCode, &body)                      // body is a *string or *[]byte
+ghttp.RespondWithProto(http.StatusOK, msg)                    // protobuf-encodes a protoadapt.MessageV1
 ```
+
+`RespondWithJSONEncoded(Ptr)` and `RespondWithProto` set `Content-Type` (`application/json` / `application/x-protobuf`) unless the optional `http.Header` already does.
 
 ## End-to-end example
 
@@ -165,7 +173,7 @@ Because the server fails when requests exceed handlers, this also asserts the cl
 ```go
 server.SetHandler(0, newHandler)            // replace handler at index
 h := server.GetHandler(0)                   // read it back
-server.WrapHandler(0, extraVerifyHandler)   // run an extra handler around the existing one
+server.WrapHandler(0, extraVerifyHandler)   // run an extra handler after the existing one
 ```
 
 ## MUXing unordered routes
@@ -180,6 +188,24 @@ server.RouteToHandler("POST", "/login", ghttp.CombineHandlers(
 ```
 
 **Routing precedence:** on each request the server first checks `RouteToHandler` routes; if none match it pops the next `AppendHandlers` handler; if that stack is empty it consults the unhandled-request policy below. You can mix both: ordered assertions via `AppendHandlers` for the requests you care about, MUXed routes for incidental traffic (auth, health checks) that interleaves.
+
+### Different responses on successive calls to one route
+
+A `RouteToHandler` handler serves *every* matching request. When the same route must answer differently on successive calls (polling until a job finishes, retry-after-error, token refresh) — and its order relative to *other* routes doesn't matter — wrap one handler per call in `ghttp.OrderedHandlers`. Call N to that route is served by handler N, independently of `AppendHandlers` and of other routes:
+
+```go
+server.RouteToHandler("GET", "/jobs/42", ghttp.OrderedHandlers(
+	ghttp.RespondWithJSONEncoded(http.StatusOK, Job{State: "pending"}),
+	ghttp.CombineHandlers(
+		ghttp.VerifyHeaderKV("If-None-Match", "v1"),
+		ghttp.RespondWithJSONEncoded(http.StatusOK, Job{State: "done"}),
+	),
+))
+```
+
+- Use `AppendHandlers` when order across *all* requests matters; `OrderedHandlers` when only the order *per route* matters.
+- Once exhausted, further requests to that route **fail the test — even with `SetAllowUnhandledRequests(true)`** (that policy only covers requests no route or appended handler matches).
+- The call counter lives in the returned handler: build it in `BeforeEach`/`It`, not in a shared package-level var.
 
 ## Allowing unhandled requests
 
@@ -200,3 +226,20 @@ Unhandled requests are still recorded in `server.ReceivedRequests()`, so you can
 ```go
 httpClient := &http.Client{Transport: server.RoundTripper(nil)}
 ```
+
+`RoundTripper` rewrites every request to plain `http://` at the server's address, so it doesn't work with `NewTLSServer`.
+
+## Using a specific Gomega instance
+
+The package-level handlers assert through the global Gomega. If you're not using it — e.g. `g := NewWithT(t)` under plain `go test`, or a Gomega with a custom fail handler — build handlers from `ghttp.NewGHTTPWithGomega(g)`, which has the same `Verify*`/`RespondWith*` methods (combine them with the package-level `CombineHandlers`):
+
+```go
+g := NewWithT(t)
+gh := ghttp.NewGHTTPWithGomega(g)
+server.AppendHandlers(ghttp.CombineHandlers(
+	gh.VerifyRequest("GET", "/sprockets"),
+	gh.RespondWithJSONEncoded(http.StatusOK, sprockets),
+))
+```
+
+The server's own unhandled-request check still goes through the global Gomega: without `RegisterTestingT(t)` an unhandled request just gets a 500 response and nothing fails, so also assert on `server.ReceivedRequests()`.
