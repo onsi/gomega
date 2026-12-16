@@ -58,7 +58,22 @@ var _ = Describe("AndMatcher", func() {
 		When("match succeeds, but expected it to fail", func() {
 			It("gives a descriptive message", func() {
 				verifyFailureMessage(Not(And(true1, true2)), input,
-					`To not satisfy all of these matchers: [%!s(*matchers.HaveLenMatcher=&{2 2}) %!s(*matchers.EqualMatcher=&{hi})]`)
+					`To not satisfy all of these matchers:
+- not to have length 2
+- not to equal
+      <string>: hi`)
+			})
+
+			It("lists each nested matcher's negated message", func() {
+				m := Not(And(BeNumerically(">", 1), BeNumerically("<", 5)))
+				Expect(m.Match(3)).To(BeFalse())
+				Expect(m.FailureMessage(3)).To(Equal(`Expected
+    <int>: 3
+To not satisfy all of these matchers:
+- not to be >
+      <int>: 1
+- not to be <
+      <int>: 5`))
 			})
 		})
 	})

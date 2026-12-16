@@ -1,10 +1,37 @@
 package matchers_test
 
 import (
+	"fmt"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/format"
 	. "github.com/onsi/gomega/matchers"
 )
+
+type boomError string
+
+func (e boomError) Error() string { return string(e) }
+
+type beEvenMatcher struct{}
+
+func (beEvenMatcher) Match(actual any) (bool, error) { return actual.(int)%2 == 0, nil }
+func (beEvenMatcher) FailureMessage(actual any) string {
+	return fmt.Sprintf("expected %d to be even", actual)
+}
+func (beEvenMatcher) NegatedFailureMessage(actual any) string {
+	return fmt.Sprintf("expected %d not to be even", actual)
+}
+
+type beFrobbedMatcher struct{}
+
+func (beFrobbedMatcher) Match(actual any) (bool, error) { return false, nil }
+func (beFrobbedMatcher) FailureMessage(actual any) string {
+	return format.Message(actual, "to be frobbed") + "\n"
+}
+func (beFrobbedMatcher) NegatedFailureMessage(actual any) string {
+	return format.Message(actual, "not to be frobbed") + "\n"
+}
 
 var _ = Describe("OrMatcher", func() {
 	It("works with positive cases", func() {
@@ -44,8 +71,53 @@ var _ = Describe("OrMatcher", func() {
 					`To satisfy at least one of these matchers:
 - to have length 1
 - to equal
-    <string>: hip
-`)
+      <string>: hip`)
+			})
+
+			It("lists a matcher that reads the actual, such as Succeed, with its own message", func() {
+				m := Or(Succeed(), MatchError("bang"))
+				Expect(m.Match(boomError("boom"))).To(BeFalse())
+				Expect(m.FailureMessage(boomError("boom"))).To(Equal("Expected\n    <matchers_test.boomError>: \n    boom\n    boom\n" +
+					"To satisfy at least one of these matchers:\n" +
+					"- Expected success, but got an error:\n      <matchers_test.boomError>: \n      boom\n      boom\n" +
+					"- to match error\n      <string>: bang"))
+			})
+
+			It("indents the message of a nested Or under its bullet", func() {
+				m := Or(Or(Equal(1), Equal(2)), Equal(4))
+				Expect(m.Match(3)).To(BeFalse())
+				Expect(m.FailureMessage(3)).To(Equal(`Expected
+    <int>: 3
+To satisfy at least one of these matchers:
+- To satisfy at least one of these matchers:
+  - to equal
+        <int>: 1
+  - to equal
+        <int>: 2
+- to equal
+      <int>: 4`))
+			})
+
+			It("keeps a nested message that does not start with the standard header whole", func() {
+				m := Or(beEvenMatcher{}, Equal(4))
+				Expect(m.Match(3)).To(BeFalse())
+				Expect(m.FailureMessage(3)).To(Equal(`Expected
+    <int>: 3
+To satisfy at least one of these matchers:
+- expected 3 to be even
+- to equal
+      <int>: 4`))
+			})
+
+			It("drops the trailing newline of a nested message instead of indenting it into an empty line", func() {
+				m := Or(beFrobbedMatcher{}, Equal(4))
+				Expect(m.Match(3)).To(BeFalse())
+				Expect(m.FailureMessage(3)).To(Equal(`Expected
+    <int>: 3
+To satisfy at least one of these matchers:
+- to be frobbed
+- to equal
+      <int>: 4`))
 			})
 		})
 

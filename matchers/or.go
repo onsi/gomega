@@ -30,20 +30,26 @@ func (m *OrMatcher) Match(actual any) (success bool, err error) {
 }
 
 func (m *OrMatcher) FailureMessage(actual any) (message string) {
-	b := strings.Builder{}
-	b.WriteString("To satisfy at least one of these matchers:\n")
-
-	for _, nested := range m.Matchers {
-		msg := nested.FailureMessage(nil)
-		msg = strings.TrimPrefix(nested.FailureMessage(nil), "Expected\n    <nil>: nil\n")
-		if msg == "" {
-			continue
-		}
-		b.WriteString("- ")
-		b.WriteString(msg)
-		b.WriteByte('\n')
+	messages := make([]string, len(m.Matchers))
+	for i, nested := range m.Matchers {
+		messages[i] = nested.FailureMessage(actual)
 	}
+	return bulletedMessage(actual, "To satisfy at least one of these matchers:", messages)
+}
 
+func bulletedMessage(actual any, heading string, messages []string) string {
+	expected := format.Message(actual, "")
+	b := strings.Builder{}
+	b.WriteString(heading)
+	for _, msg := range messages {
+		b.WriteString("\n- ")
+		// only a message that restates the same actual is trimmed; a matcher that formats something else
+		// (WithTransform's transformed value, HaveHTTPStatus's response) keeps its own header
+		msg = strings.TrimPrefix(msg, expected)
+		// a trailing newline (gstruct's MatchAllFields) would otherwise leave a line holding only the indent
+		msg = strings.TrimSuffix(msg, "\n")
+		b.WriteString(strings.ReplaceAll(msg, "\n", "\n  "))
+	}
 	return format.Message(actual, b.String())
 }
 
