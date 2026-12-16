@@ -1,10 +1,12 @@
 ## Unreleased
 
 ### Features
+- format: maps print their keys in sorted order, so the same map always formats the same way: numbers by value, strings lexically, structs and arrays field by field, and keys of different types in a `map[any]` by type name.  A map keyed by pointers is ordered by address, which is stable within a run but can differ between runs.  A value under a `NaN` key prints rather than showing `nil` [68e0287, e7cc63a]
+- format: a pointer that is merely shared prints in full once and then as `0x… (shown above)`; only a true cycle is labelled `(cyclic reference)` [e7cc63a]
 
 ### Fixes
-- `Or`'s failure message lists each matcher's own failure message instead of `%!s(...)` noise, and a negated `And` (`NotTo(And(...))`) does the same.  Thanks @nunnatsa (#951) [8555b26, 4d0893d]
-- format: maps print their keys in sorted order (numbers by value, strings lexically), so the same map always formats the same way, and a value under a `NaN` key prints rather than showing `nil` [68e0287]
+- `Or`'s failure message lists each matcher's own failure message instead of `%!s(...)` noise, and a negated `And` (`NotTo(And(...))`) does the same; with no matchers at all they print `[]`.  Thanks @nunnatsa (#951) [8555b26, 4d0893d, 824b266]
+- `BeTrue()` and `BeFalse()` return their usual "Expected a boolean" error for a nil actual instead of panicking [9b77518]
 
 ### Maintenance
 
