@@ -477,7 +477,7 @@ type mapPair struct {
 
 func formatMap(v reflect.Value, indentation uint, visited map[pointerID]visitState) string {
 	// MapRange rather than MapKeys/MapIndex so that a NaN key still yields its value.
-	var pairs []mapPair
+	pairs := make([]mapPair, 0, v.Len())
 	iter := v.MapRange()
 	for iter.Next() {
 		pairs = append(pairs, mapPair{iter.Key(), iter.Value()})
