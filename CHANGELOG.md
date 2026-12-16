@@ -3,6 +3,8 @@
 ### Features
 
 ### Fixes
+- `Or`'s failure message lists each matcher's own failure message instead of `%!s(...)` noise, and a negated `And` (`NotTo(And(...))`) does the same.  Thanks @nunnatsa (#951) [8555b26, 4d0893d]
+- format: maps print their keys in sorted order (numbers by value, strings lexically), so the same map always formats the same way, and a value under a `NaN` key prints rather than showing `nil` [68e0287]
 
 ### Maintenance
 
