@@ -41,6 +41,9 @@ func bulletedMessage(actual any, heading string, messages []string) string {
 	expected := format.Message(actual, "")
 	b := strings.Builder{}
 	b.WriteString(heading)
+	if len(messages) == 0 {
+		b.WriteString(" []")
+	}
 	for _, msg := range messages {
 		b.WriteString("\n- ")
 		// only a message that restates the same actual is trimmed; a matcher that formats something else

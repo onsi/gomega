@@ -56,6 +56,10 @@ var _ = Describe("AndMatcher", func() {
 		})
 
 		When("match succeeds, but expected it to fail", func() {
+			It("prints [] after the heading when there are no matchers", func() {
+				Expect(Not(And()).FailureMessage(input)).To(Equal("Expected\n    <string>: hi\nTo not satisfy all of these matchers: []"))
+			})
+
 			It("gives a descriptive message", func() {
 				verifyFailureMessage(Not(And(true1, true2)), input,
 					`To not satisfy all of these matchers:

@@ -65,6 +65,10 @@ var _ = Describe("OrMatcher", func() {
 	})
 
 	Context("failure messages", func() {
+		It("prints [] after the heading when there are no matchers", func() {
+			Expect(Or().FailureMessage(input)).To(Equal("Expected\n    <string>: hi\nTo satisfy at least one of these matchers: []"))
+		})
+
 		When("match fails", func() {
 			It("gives a descriptive message", func() {
 				verifyFailureMessage(Or(false1, false2), input,
