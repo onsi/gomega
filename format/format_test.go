@@ -41,6 +41,54 @@ type SimpleStruct struct {
 	secret      uint32
 }
 
+type itemContainer struct {
+	Items []*containedItem
+}
+
+type containedItem struct {
+	ID        int
+	Container *itemContainer
+}
+
+type primaryKey struct {
+	ID  int
+	Big *itemContainer
+}
+
+type treeNode struct {
+	Children map[*treeNode]bool
+}
+
+type bigArray [2000]int
+
+type Base struct {
+	ID int
+}
+
+type Derived struct {
+	Base
+	Name string
+}
+
+type localKeyed struct{ N int }
+
+type nestedPair struct{ A, B any }
+
+func localKeyA() any {
+	type local struct{ N int }
+	return local{1}
+}
+
+func localKeyB() any {
+	type local struct{ N int }
+	return local{1}
+}
+
+func localKeyC() any {
+	type local struct{ N int }
+	return local{2}
+}
+
 type ComplexStruct struct {
 	Strings      []string
 	SimpleThings []*SimpleStruct
@@ -551,7 +599,7 @@ var _ = Describe("Format", func() {
 				Expect(Object(m, 1)).Should(match("map[interface {}]int | len:3", `{<int>-1: 3, <int>2: 1, <int>10: 2}`))
 			})
 
-			It("should sort the keys of a map[any] by their text when they are of different kinds", func() {
+			It("should sort the keys of a map[any] by type, then value, when they are of different kinds", func() {
 				m := map[any]int{"b": 1, 2: 2, "a": 3, 10: 4, 1.5: 5, true: 6, struct{ N int }{1}: 7}
 				expected := `{
         <bool>true: 6,
@@ -580,11 +628,252 @@ var _ = Describe("Format", func() {
 				first := Object(m, 1)
 				expected := `{
         "a": {Exported: "shared"},
-        "b": %p (cyclic reference),
+        "b": %p (shown above),
     }`
 				Expect(first).Should(match("map[string]*format_test.AStruct | len:2", expected, shared))
 				for range 50 {
 					Expect(Object(m, 1)).Should(Equal(first))
+				}
+			})
+
+			It("should print a pointer shared by values in full at the lowest key", func() {
+				shared := &AStruct{Exported: "shared"}
+				m := map[int]*AStruct{2: shared, 1: shared}
+				expected := `{
+        1: {Exported: "shared"},
+        2: %p (shown above),
+    }`
+				Expect(Object(m, 1)).Should(match("map[int]*format_test.AStruct | len:2", expected, shared))
+			})
+
+			It("should refer to every pointer already printed when keys and values are pointers to each other", func() {
+				p1, p2 := &AStruct{Exported: "one"}, &AStruct{Exported: "two"}
+				m := map[*AStruct]*AStruct{p1: p2, p2: p1}
+				first := Object(m, 1)
+				Expect(first).ShouldNot(ContainSubstring("cyclic reference"))
+				Expect(strings.Count(first, "(shown above)")).Should(Equal(2))
+				for _, p := range []*AStruct{p1, p2} {
+					full := fmt.Sprintf(`{Exported: "%s"}`, p.Exported)
+					Expect(strings.Count(first, full)).Should(Equal(1))
+					reference := fmt.Sprintf("%p (shown above)", p)
+					Expect(first).Should(ContainSubstring(reference))
+					Expect(strings.Index(first, full)).Should(BeNumerically("<", strings.Index(first, reference)))
+				}
+				for range 50 {
+					Expect(Object(m, 1)).Should(Equal(first))
+				}
+			})
+
+			It("should print a pointer used as a key and as another entry's value only once in full", func() {
+				p1, p2, p3 := &AStruct{Exported: "one"}, &AStruct{Exported: "two"}, &AStruct{Exported: "three"}
+				m := map[*AStruct]*AStruct{p1: p2, p3: p1}
+				first := Object(m, 1)
+				Expect(first).ShouldNot(ContainSubstring("cyclic reference"))
+				Expect(strings.Count(first, "(shown above)")).Should(Equal(1))
+				for _, p := range []*AStruct{p1, p2, p3} {
+					Expect(strings.Count(first, fmt.Sprintf(`{Exported: "%s"}`, p.Exported))).Should(Equal(1))
+				}
+				for range 50 {
+					Expect(Object(m, 1)).Should(Equal(first))
+				}
+			})
+
+			It("should print the values of NaN keys, the same on every call, whatever the values are", func() {
+				negativeZero := math.Copysign(0, -1)
+				m := map[float64]float64{math.NaN(): negativeZero, 1: 2}
+				// a second NaN key cannot be written as a literal
+				m[math.NaN()] = 0
+				first := Object(m, 1)
+				Expect(first).Should(Equal(Indent + `<map[float64]float64 | len:3>: {NaN: 0, NaN: -0, 1: 2}`))
+				for range 50 {
+					Expect(Object(m, 1)).Should(Equal(first))
+				}
+			})
+
+			It("should order the keys of a map[any] of different types by type, the same on every call", func() {
+				m := map[any]int{localKeyA(): 1, localKeyB(): 2, "a": 3, 1: 4, localKeyed{1}: 5}
+				first := Object(m, 1)
+				Expect(first).Should(MatchRegexp(`(?s)<format_test\.local>\{N: 1\}: \d.*<format_test\.local>\{N: 1\}: \d.*<format_test\.localKeyed>\{N: 1\}: 5.*<int>1: 4.*<string>"a": 3`))
+				for range 50 {
+					Expect(Object(m, 1)).Should(Equal(first))
+				}
+			})
+
+			It("should print a pointer that is both key and value in full as the key, then refer to it", func() {
+				p := &AStruct{Exported: "self"}
+				m := map[*AStruct]*AStruct{p: p}
+				expected := `{
+        {Exported: "self"}: %p (shown above),
+    }`
+				Expect(Object(m, 1)).Should(match("map[*format_test.AStruct]*format_test.AStruct | len:1", expected, p))
+			})
+
+			It("should order array, struct and complex keys element by element", func() {
+				type pairKey struct{ A, B int }
+				arrays := map[[2]int]string{{1, 2}: "a", {1, 1}: "b", {0, 9}: "c"}
+				Expect(Object(arrays, 1)).Should(match("map[[2]int]string | len:3", `{[0, 9]: "c", [1, 1]: "b", [1, 2]: "a"}`))
+				structs := map[pairKey]string{{1, 2}: "a", {1, 1}: "b", {0, 5}: "c"}
+				Expect(Object(structs, 1)).Should(match("map[format_test.pairKey]string | len:3", `{{A: 0, B: 5}: "c", {A: 1, B: 1}: "b", {A: 1, B: 2}: "a"}`))
+				complexes := map[complex128]string{complex(1, 2): "a", complex(1, 1): "b", complex(0, 9): "c"}
+				Expect(Object(complexes, 1)).Should(match("map[complex128]string | len:3", `{(0+9i): "c", (1+1i): "b", (1+2i): "a"}`))
+			})
+
+			It("should order NaN-tied slices sharing a backing array by length", func() {
+				backing := []int{1, 2, 3}
+				m := map[float64][]int{}
+				m[math.NaN()] = backing[:3]
+				m[math.NaN()] = backing[:1]
+				m[math.NaN()] = backing[:2]
+				first := Object(m, 1)
+				Expect(first).Should(match("map[float64][]int | len:3", `{NaN: [1], NaN: [1, 2], NaN: [1, 2, 3]}`))
+				for range 50 {
+					Expect(Object(m, 1)).Should(Equal(first))
+				}
+			})
+
+			It("should order keys of two distinct types with the same text and the same values the same way every time", func() {
+				m := map[any]int{localKeyA(): 1, localKeyB(): 2}
+				first := Object(m, 1)
+				Expect(first).Should(MatchRegexp(`<format_test\.local>\{N: 1\}: [12],\s+<format_test\.local>\{N: 1\}: [12]`))
+				for range 50 {
+					Expect(Object(m, 1)).Should(Equal(first))
+				}
+			})
+
+			It("should order keys of two distinct types with the same text and different contents the same way every time", func() {
+				m := map[any]int{localKeyA(): 1, localKeyC(): 1}
+				first := Object(m, 1)
+				Expect(first).Should(MatchRegexp(`<format_test\.local>\{N: [12]\}: 1,\s+<format_test\.local>\{N: [12]\}: 1`))
+				for range 50 {
+					Expect(Object(m, 1)).Should(Equal(first))
+				}
+			})
+
+			It("should order time keys at the same instant in different locations the same way every time", func() {
+				t0 := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
+				nyLocation := time.FixedZone("NY", -5*3600)
+				m := map[time.Time]int{t0: 1, t0.In(nyLocation): 1}
+				first := Object(m, 1)
+				Expect(first).Should(ContainSubstring("-05:00"))
+				for range 50 {
+					Expect(Object(m, 1)).Should(Equal(first))
+				}
+			})
+
+			It("should order NaN-tied times whose monotonic readings are equal by their wall time", func() {
+				// a time carries a wall clock and a monotonic reading that are read separately, so two times can
+				// share a monotonic reading and differ by a few nanoseconds of wall time; retry until they do
+				var a, b time.Time
+				for range 100000 {
+					a, b = time.Now(), time.Now()
+					a = a.Add(b.Sub(a))
+					if a.Round(0) != b.Round(0) {
+						break
+					}
+				}
+				if a.Compare(b) != 0 || a.Round(0) == b.Round(0) {
+					Skip("no pair of times with equal monotonic readings and different wall clocks was found; the two clocks may tick together on this platform")
+				}
+				earlier, later := a, b
+				if b.Round(0).Before(a.Round(0)) {
+					earlier, later = b, a
+				}
+
+				m := map[float64]time.Time{}
+				m[math.NaN()] = later
+				m[math.NaN()] = earlier
+				first := Object(m, 1)
+				Expect(strings.Index(first, earlier.Format(time.RFC3339Nano))).Should(BeNumerically("<", strings.Index(first, later.Format(time.RFC3339Nano))))
+				for range 50 {
+					Expect(Object(m, 1)).Should(Equal(first))
+				}
+			})
+
+			It("should order NaN-tied slices of one backing array with the same length by capacity", func() {
+				backing := []int{1, 2, 3}
+				m := map[float64]any{}
+				m[math.NaN()] = backing[:2:3]
+				m[math.NaN()] = backing[:2:2]
+				m[math.NaN()] = backing[:2]
+				first := Object(m, 1)
+				Expect(first).Should(MatchRegexp(`cap:2(?s:.*)cap:3(?s:.*)cap:3`))
+				for range 50 {
+					Expect(Object(m, 1)).Should(Equal(first))
+				}
+			})
+
+			It("should order NaN-tied time values by instant when they sit exactly at MaxDepth", func() {
+				originalMaxDepth := MaxDepth
+				MaxDepth = 2
+				DeferCleanup(func() { MaxDepth = originalMaxDepth })
+
+				// the earlier instant has the larger nanosecond field, which is what a field-by-field comparison looks at first
+				earlier := time.Date(2020, 1, 1, 0, 0, 0, 900, time.UTC)
+				later := time.Date(2021, 1, 1, 0, 0, 0, 100, time.UTC)
+				m := map[float64]time.Time{}
+				m[math.NaN()] = later
+				m[math.NaN()] = earlier
+				first := Object(m, 1)
+				expected := `{
+        NaN: 2020-01-01T00:00:00.0000009Z,
+        NaN: 2021-01-01T00:00:00.0000001Z,
+    }`
+				Expect(first).Should(match("map[float64]time.Time | len:2", expected))
+				for range 50 {
+					Expect(Object(m, 1)).Should(Equal(first))
+				}
+			})
+
+			It("should not count an interface as a level of depth when ordering NaN-tied values", func() {
+				originalMaxDepth := MaxDepth
+				MaxDepth = 3
+				DeferCleanup(func() { MaxDepth = originalMaxDepth })
+
+				// the values differ only in an element that renders at exactly MaxDepth
+				m := map[float64]any{}
+				m[math.NaN()] = [2]any{3, 0}
+				m[math.NaN()] = [2]any{1, 0}
+				m[math.NaN()] = [2]any{2, 0}
+				first := Object(m, 1)
+				expected := `{
+        NaN: <[2]interface {}>[<int>1, <int>0],
+        NaN: <[2]interface {}>[<int>2, <int>0],
+        NaN: <[2]interface {}>[<int>3, <int>0],
+    }`
+				Expect(first).Should(match("map[float64]interface {} | len:3", expected))
+				for range 50 {
+					Expect(Object(m, 1)).Should(Equal(first))
+				}
+			})
+
+			It("should order a nil key before the others in a map[any]", func() {
+				m := map[any]int{nil: 1, 1: 2}
+				for range 50 {
+					Expect(Object(m, 1)).Should(match("map[interface {}]int | len:2", `{nil: 1, <int>1: 2}`))
+				}
+			})
+
+			It("should order a nil value before a non-nil one when the keys are NaN", func() {
+				n := 7
+				m := map[float64]*int{}
+				m[math.NaN()] = &n
+				m[math.NaN()] = nil
+				first := Object(m, 1)
+				Expect(first).Should(match("map[float64]*int | len:2", `{NaN: nil, NaN: 7}`))
+				for range 50 {
+					Expect(Object(m, 1)).Should(Equal(first))
+				}
+			})
+
+			It("should order time keys of the same instant and zone name by their offset", func() {
+				t0 := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
+				m := map[time.Time]int{t0.In(time.FixedZone("X", 3600)): 1, t0.In(time.FixedZone("X", 0)): 2}
+				expected := `{
+        2020-01-01T00:00:00Z: 2,
+        2020-01-01T01:00:00+01:00: 1,
+    }`
+				for range 50 {
+					Expect(Object(m, 1)).Should(match("map[time.Time]int | len:2", expected))
 				}
 			})
 
@@ -807,6 +1096,261 @@ var _ = Describe("Format", func() {
 	})
 
 	Describe("Handling recursive things", func() {
+		It("prints a pointer shared by several slice elements in full once, then refers to it", func() {
+			shared := &AStruct{Exported: "shared"}
+			output := Object([]*AStruct{shared, shared}, 1)
+			expected := `[
+        {Exported: "shared"},
+        %p (shown above),
+    ]`
+			Expect(output).Should(match("[]*format_test.AStruct | len:2, cap:2", expected, shared))
+		})
+
+		It("prints a pointer shared by several struct fields in full once, then refers to it", func() {
+			type pair struct {
+				First  *AStruct
+				Second *AStruct
+			}
+
+			shared := &AStruct{Exported: "shared"}
+			expected := `{
+        First: {Exported: "shared"},
+        Second: %p (shown above),
+    }`
+			Expect(Object(pair{First: shared, Second: shared}, 1)).Should(match("format_test.pair", expected, shared))
+		})
+
+		It("refers to a pointer already printed in another branch rather than expanding it again", func() {
+			type holder struct {
+				Items []*AStruct
+			}
+
+			shared := &AStruct{Exported: "shared"}
+			output := Object([]holder{{Items: []*AStruct{shared}}, {Items: []*AStruct{shared}}}, 1)
+			Expect(strings.Count(output, `{Exported: "shared"}`)).Should(Equal(1))
+			Expect(output).Should(ContainSubstring(fmt.Sprintf("%p (shown above)", shared)))
+			Expect(output).ShouldNot(ContainSubstring("cyclic reference"))
+		})
+
+		It("tells pointers with the same address and different types apart", func() {
+			type Outer struct {
+				Inner AStruct
+				Ref   *AStruct
+			}
+
+			o := &Outer{Inner: AStruct{Exported: "inner"}}
+			o.Ref = &o.Inner
+			expected := `{
+        Inner: {Exported: "inner"},
+        Ref: {Exported: "inner"},
+    }`
+			Expect(Object(o, 1)).Should(match(fmt.Sprintf("*format_test.Outer | %p", o), expected))
+		})
+
+		It("prints the fields of a struct and of its embedded base when pointers to both are held", func() {
+			type pair struct {
+				D *Derived
+				B *Base
+			}
+
+			d := &Derived{Base: Base{ID: 1}, Name: "derived"}
+			expected := `{
+        D: {Base: {ID: 1}, Name: "derived"},
+        B: {ID: 1},
+    }`
+			Expect(Object(pair{D: d, B: &d.Base}, 1)).Should(match("format_test.pair", expected))
+		})
+
+		It("detects a cycle through a slice", func() {
+			type tree struct {
+				Name     string
+				Children []*tree
+			}
+
+			n := &tree{Name: "a"}
+			n.Children = []*tree{n}
+			expected := `{
+        Name: "a",
+        Children: [
+            %p (cyclic reference),
+        ],
+    }`
+			Expect(Object(n, 1)).Should(match(fmt.Sprintf("*format_test.tree | %p", n), expected, n))
+		})
+
+		It("detects a cycle through a map", func() {
+			type registry struct {
+				Name    string
+				Entries map[string]*registry
+			}
+
+			r := &registry{Name: "a"}
+			r.Entries = map[string]*registry{"self": r}
+			expected := `{
+        Name: "a",
+        Entries: {
+            "self": %p (cyclic reference),
+        },
+    }`
+			Expect(Object(r, 1)).Should(match(fmt.Sprintf("*format_test.registry | %p", r), expected, r))
+		})
+
+		It("references a pointer already reached at the depth limit rather than expanding it again", func() {
+			originalMaxDepth := MaxDepth
+			MaxDepth = 3
+			DeferCleanup(func() { MaxDepth = originalMaxDepth })
+
+			shared := &AStruct{Exported: "shared"}
+			output := Object([]any{[]*AStruct{shared}, shared}, 1)
+			Expect(output).Should(ContainSubstring(`{Exported: ...}`))
+			Expect(output).Should(ContainSubstring(fmt.Sprintf("%p (shown above)", shared)))
+			Expect(output).ShouldNot(ContainSubstring(`{Exported: "shared"}`))
+		})
+
+		Describe("the cost of formatting shared pointers", func() {
+			formatsWithinASecond := func(object any) string {
+				GinkgoHelper()
+				start := time.Now()
+				output := Object(object, 1)
+				Expect(time.Since(start)).Should(BeNumerically("<", time.Second))
+				return output
+			}
+
+			BeforeEach(func() {
+				originalMaxLength := MaxLength
+				MaxLength = 0
+				DeferCleanup(func() { MaxLength = originalMaxLength })
+			})
+
+			It("is linear for a mesh of peers that each hold the whole slice of peers", func() {
+				type Peer struct {
+					ID    int
+					Peers []*Peer
+				}
+
+				peers := make([]*Peer, 50)
+				for i := range peers {
+					peers[i] = &Peer{ID: i}
+				}
+				for _, peer := range peers {
+					peer.Peers = peers
+				}
+
+				output := formatsWithinASecond(peers)
+				Expect(strings.Count(output, "ID:")).Should(Equal(50))
+				Expect(output).Should(ContainSubstring("(cyclic reference)"))
+				Expect(output).Should(ContainSubstring("(shown above)"))
+			})
+
+			It("is linear for many items that each point back to a container holding them all", func() {
+				container := &itemContainer{}
+				for i := range 1000 {
+					container.Items = append(container.Items, &containedItem{ID: i, Container: container})
+				}
+
+				output := formatsWithinASecond(container.Items)
+				Expect(strings.Count(output, "ID:")).Should(Equal(1000))
+				Expect(output).Should(ContainSubstring("(cyclic reference)"))
+				Expect(output).Should(ContainSubstring("(shown above)"))
+			})
+
+			It("is linear for a map keyed by items that point back to a shared container", func() {
+				container := &itemContainer{}
+				items := map[*containedItem]int{}
+				for i := range 4000 {
+					item := &containedItem{ID: i, Container: container}
+					container.Items = append(container.Items, item)
+					items[item] = i
+				}
+
+				output := formatsWithinASecond(items)
+				Expect(strings.Count(output, "ID:")).Should(Equal(4000))
+				Expect(output).Should(ContainSubstring("(shown above)"))
+			})
+
+			It("is linear for a map keyed by structs that share one big container", func() {
+				container := &itemContainer{}
+				for i := range 1000 {
+					container.Items = append(container.Items, &containedItem{ID: i})
+				}
+				keys := map[primaryKey]int{}
+				for i := range 4000 {
+					keys[primaryKey{ID: i, Big: container}] = i
+				}
+
+				output := formatsWithinASecond(keys)
+				Expect(strings.Count(output, "ID:")).Should(Equal(5000))
+				Expect(strings.Count(output, "(shown above)")).Should(Equal(3999))
+			})
+
+			It("is linear for a tree whose children are maps keyed by pointers", func() {
+				originalMaxDepth := MaxDepth
+				MaxDepth = 100
+				DeferCleanup(func() { MaxDepth = originalMaxDepth })
+
+				var build func(depth int) *treeNode
+				build = func(depth int) *treeNode {
+					node := &treeNode{Children: map[*treeNode]bool{}}
+					if depth > 0 {
+						node.Children[build(depth-1)] = true
+						node.Children[build(depth-1)] = false
+					}
+					return node
+				}
+				root := build(10)
+
+				output := formatsWithinASecond(root)
+				Expect(strings.Count(output, "Children:")).Should(Equal(1<<11 - 1))
+			})
+
+			It("is linear for many maps keyed by the same pointer to a large array", func() {
+				big := &bigArray{}
+				maps := make([]map[*bigArray]int, 100)
+				for i := range maps {
+					maps[i] = map[*bigArray]int{big: i}
+				}
+
+				output := formatsWithinASecond(maps)
+				Expect(strings.Count(output, "(shown above)")).Should(Equal(99))
+			})
+
+			It("is fast for NaN keys whose values share deeply nested arrays, however deep they are", func() {
+				originalMaxDepth := MaxDepth
+				MaxDepth = 10
+				DeferCleanup(func() { MaxDepth = originalMaxDepth })
+
+				var shared any = 1
+				for range 40 {
+					shared = [2]any{shared, shared}
+				}
+				m := map[float64]any{}
+				m[math.NaN()] = shared
+				m[math.NaN()] = shared
+
+				output := formatsWithinASecond(m)
+				Expect(strings.Count(output, "NaN:")).Should(Equal(2))
+				Expect(output).Should(ContainSubstring("..."))
+			})
+
+			It("is fast for NaN keys whose values share deeply nested structs, however deep they are", func() {
+				originalMaxDepth := MaxDepth
+				MaxDepth = 10
+				DeferCleanup(func() { MaxDepth = originalMaxDepth })
+
+				var shared any = 1
+				for range 40 {
+					shared = nestedPair{shared, shared}
+				}
+				m := map[float64]any{}
+				m[math.NaN()] = shared
+				m[math.NaN()] = shared
+
+				output := formatsWithinASecond(m)
+				Expect(strings.Count(output, "NaN:")).Should(Equal(2))
+				Expect(output).Should(ContainSubstring("..."))
+			})
+		})
+
 		It("should not go crazy...", func() {
 			m := map[string]any{}
 			m["integer"] = 2

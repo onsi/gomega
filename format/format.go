@@ -10,6 +10,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"math"
 	"reflect"
 	"slices"
 	"strconv"
@@ -270,7 +271,7 @@ func Object(object any, indentation uint) string {
 	if err, ok := object.(error); ok && !isNilValue(value) { // isNilValue check needed here to avoid nil deref due to boxed nil
 		commonRepresentation += "\n" + IndentString(err.Error(), indentation) + "\n" + indent
 	}
-	return fmt.Sprintf("%s<%s>: %s%s", indent, formatType(value), commonRepresentation, formatValue(value, indentation, true, map[uintptr]struct{}{}))
+	return fmt.Sprintf("%s<%s>: %s%s", indent, formatType(value), commonRepresentation, formatValue(value, indentation, true, map[pointerID]visitState{}))
 }
 
 /*
@@ -314,7 +315,21 @@ func formatType(v reflect.Value) string {
 	}
 }
 
-func formatValue(value reflect.Value, indentation uint, isTopLevel bool, visited map[uintptr]struct{}) string {
+// pointerID identifies a pointer by address and type: a pointer to a struct and a pointer to its first field
+// share an address but are different values.
+type pointerID struct {
+	addr uintptr
+	typ  reflect.Type
+}
+
+type visitState uint8
+
+const (
+	active visitState = iota + 1
+	done
+)
+
+func formatValue(value reflect.Value, indentation uint, isTopLevel bool, visited map[pointerID]visitState) string {
 	if indentation > MaxDepth {
 		return "..."
 	}
@@ -375,12 +390,19 @@ func formatValue(value reflect.Value, indentation uint, isTopLevel bool, visited
 	case reflect.Func:
 		return fmt.Sprintf("0x%x", value.Pointer())
 	case reflect.Ptr:
-		ptr := value.Pointer()
-		if _, ok := visited[ptr]; ok {
-			return fmt.Sprintf("0x%x (cyclic reference)", ptr)
+		// a pointer reached again while its own contents are being formatted is a cycle; reached after it was
+		// finished it is referenced, not expanded again, so each pointer is expanded once
+		id := pointerID{value.Pointer(), value.Type()}
+		switch visited[id] {
+		case active:
+			return fmt.Sprintf("0x%x (cyclic reference)", id.addr)
+		case done:
+			return fmt.Sprintf("0x%x (shown above)", id.addr)
 		}
-		visited[ptr] = struct{}{}
-		return formatValue(value.Elem(), indentation, isTopLevel, visited)
+		visited[id] = active
+		formatted := formatValue(value.Elem(), indentation, isTopLevel, visited)
+		visited[id] = done
+		return formatted
 	case reflect.Slice:
 		return truncateLongStrings(formatSlice(value, indentation, visited))
 	case reflect.String:
@@ -427,7 +449,7 @@ func formatString(object any, indentation uint, isTopLevel bool) string {
 	}
 }
 
-func formatSlice(v reflect.Value, indentation uint, visited map[uintptr]struct{}) string {
+func formatSlice(v reflect.Value, indentation uint, visited map[pointerID]visitState) string {
 	if v.Kind() == reflect.Slice && v.Type().Elem().Kind() == reflect.Uint8 && isPrintableString(string(v.Bytes())) {
 		return formatString(v.Bytes(), indentation, false)
 	}
@@ -449,79 +471,35 @@ func formatSlice(v reflect.Value, indentation uint, visited map[uintptr]struct{}
 	return fmt.Sprintf("[%s]", strings.Join(result, ", "))
 }
 
-type mapEntry struct {
-	key reflect.Value
-	// keyText is the formatted key, used to order keys that have no natural ordering
-	keyText string
-	value   reflect.Value
-	text    string
+type mapPair struct {
+	key, value reflect.Value
 }
 
-func compareMapKeys(a, b mapEntry) int {
-	ak, bk := a.key, b.key
-	if ak.Kind() == reflect.Interface && bk.Kind() == reflect.Interface && !ak.IsNil() && !bk.IsNil() && ak.Elem().Kind() == bk.Elem().Kind() {
-		ak, bk = ak.Elem(), bk.Elem()
-	}
-	switch ak.Kind() {
-	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-		return cmp.Compare(ak.Int(), bk.Int())
-	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
-		return cmp.Compare(ak.Uint(), bk.Uint())
-	case reflect.Float32, reflect.Float64:
-		return cmp.Compare(ak.Float(), bk.Float())
-	case reflect.String:
-		return cmp.Compare(ak.String(), bk.String())
-	case reflect.Bool:
-		return cmp.Compare(boolToInt(ak.Bool()), boolToInt(bk.Bool()))
-	default:
-		return cmp.Compare(a.keyText, b.keyText)
-	}
-}
-
-func compareMapEntries(a, b mapEntry) int {
-	if c := compareMapKeys(a, b); c != 0 {
-		return c
-	}
-	return cmp.Compare(a.text, b.text)
-}
-
-func boolToInt(b bool) int {
-	if b {
-		return 1
-	}
-	return 0
-}
-
-func formatMap(v reflect.Value, indentation uint, visited map[uintptr]struct{}) string {
-	// entries are sized from what MapRange yields rather than v.Len(): if the caller mutates the map
-	// concurrently (a data race in caller code) the two can disagree, and indexing by v.Len() would panic.
+func formatMap(v reflect.Value, indentation uint, visited map[pointerID]visitState) string {
 	// MapRange rather than MapKeys/MapIndex so that a NaN key still yields its value.
-	var entries []mapEntry
+	var pairs []mapPair
 	iter := v.MapRange()
 	for iter.Next() {
-		key := iter.Key()
-		entries = append(entries, mapEntry{key: key, keyText: formatValue(key, indentation+1, false, visited), value: iter.Value()})
+		pairs = append(pairs, mapPair{iter.Key(), iter.Value()})
 	}
 
-	// keys are sorted so that the same map always formats the same way
-	slices.SortStableFunc(entries, compareMapKeys)
-
-	// values are formatted after sorting because the visited set makes a shared pointer print in full
-	// only the first time: formatting in map order would make the entry that prints it random
-	longest := 0
-	for i := range entries {
-		entry := &entries[i]
-		entry.text = fmt.Sprintf("%s: %s", entry.keyText, formatValue(entry.value, indentation+1, false, visited))
-		if len(entry.text) > longest {
-			longest = len(entry.text)
+	// sorting compares structure and never formats or follows pointers; entries are then rendered in sorted order,
+	// so the first occurrence of a shared pointer is the one printed in full
+	slices.SortFunc(pairs, func(a, b mapPair) int {
+		if c := compareValues(a.key, b.key, indentation+1); c != 0 {
+			return c
 		}
-	}
+		return compareValues(a.value, b.value, indentation+1)
+	})
 
-	// keys that compare equal (NaN) are ordered by their text
-	slices.SortStableFunc(entries, compareMapEntries)
-	result := make([]string, len(entries))
-	for i, entry := range entries {
-		result[i] = entry.text
+	result := make([]string, len(pairs))
+	longest := 0
+	for i, pair := range pairs {
+		key := formatValue(pair.key, indentation+1, false, visited)
+		result[i] = fmt.Sprintf("%s: %s", key, formatValue(pair.value, indentation+1, false, visited))
+		if len(result[i]) > longest {
+			longest = len(result[i])
+		}
 	}
 
 	if longest > longFormThreshold {
@@ -531,7 +509,102 @@ func formatMap(v reflect.Value, indentation uint, visited map[uintptr]struct{}) 
 	return fmt.Sprintf("{%s}", strings.Join(result, ", "))
 }
 
-func formatStruct(v reflect.Value, indentation uint, visited map[uintptr]struct{}) string {
+// compareValues orders two values of the same type by structure. It never formats a value and never follows a
+// pointer: pointers, channels, funcs, maps and slices compare by identity.
+func compareValues(a, b reflect.Value, depth uint) int {
+	// rendering stops at MaxDepth, so comparison does too: values deeper than that render alike
+	if depth > MaxDepth {
+		return 0
+	}
+
+	switch a.Kind() {
+	case reflect.Interface, reflect.Ptr, reflect.Map, reflect.Slice, reflect.Chan, reflect.Func, reflect.UnsafePointer:
+		if c := cmp.Compare(boolToInt(!a.IsNil()), boolToInt(!b.IsNil())); c != 0 || a.IsNil() {
+			return c
+		}
+	}
+
+	switch a.Kind() {
+	case reflect.Interface:
+		at, bt := a.Elem().Type(), b.Elem().Type()
+		if at != bt {
+			if c := cmp.Compare(at.String(), bt.String()); c != 0 {
+				return c
+			}
+			return cmp.Compare(reflect.ValueOf(at).Pointer(), reflect.ValueOf(bt).Pointer())
+		}
+		return compareValues(a.Elem(), b.Elem(), depth)
+	case reflect.Bool:
+		return cmp.Compare(boolToInt(a.Bool()), boolToInt(b.Bool()))
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		return cmp.Compare(a.Int(), b.Int())
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
+		return cmp.Compare(a.Uint(), b.Uint())
+	case reflect.String:
+		return cmp.Compare(a.String(), b.String())
+	case reflect.Float32, reflect.Float64:
+		return compareFloats(a.Float(), b.Float())
+	case reflect.Complex64, reflect.Complex128:
+		x, y := a.Complex(), b.Complex()
+		if c := compareFloats(real(x), real(y)); c != 0 {
+			return c
+		}
+		return compareFloats(imag(x), imag(y))
+	case reflect.Ptr, reflect.Chan, reflect.Func, reflect.UnsafePointer, reflect.Map:
+		return cmp.Compare(a.Pointer(), b.Pointer())
+	case reflect.Slice:
+		if c := cmp.Compare(a.Pointer(), b.Pointer()); c != 0 {
+			return c
+		}
+		if c := cmp.Compare(a.Len(), b.Len()); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.Cap(), b.Cap())
+	case reflect.Array:
+		for i := range a.Len() {
+			if c := compareValues(a.Index(i), b.Index(i), depth+1); c != 0 {
+				return c
+			}
+		}
+	case reflect.Struct:
+		if a.Type() == timeType && a.CanInterface() && b.CanInterface() {
+			// a time.Time renders in full even at MaxDepth, so it is compared as a whole, by wall time without its monotonic reading
+			ta, tb := a.Interface().(time.Time), b.Interface().(time.Time)
+			if c := ta.Round(0).Compare(tb.Round(0)); c != 0 {
+				return c
+			}
+			if c := cmp.Compare(ta.Location().String(), tb.Location().String()); c != 0 {
+				return c
+			}
+			_, offsetA := ta.Zone()
+			_, offsetB := tb.Zone()
+			return cmp.Compare(offsetA, offsetB)
+		}
+		for i := range a.NumField() {
+			if c := compareValues(a.Field(i), b.Field(i), depth+1); c != 0 {
+				return c
+			}
+		}
+	}
+	return 0
+}
+
+// compareFloats breaks the ties cmp.Compare leaves (-0 and +0, NaNs with different payloads) by bit pattern.
+func compareFloats(x, y float64) int {
+	if c := cmp.Compare(x, y); c != 0 {
+		return c
+	}
+	return cmp.Compare(math.Float64bits(x), math.Float64bits(y))
+}
+
+func boolToInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+func formatStruct(v reflect.Value, indentation uint, visited map[pointerID]visitState) string {
 	t := v.Type()
 
 	l := v.NumField()
@@ -553,7 +626,7 @@ func formatStruct(v reflect.Value, indentation uint, visited map[uintptr]struct{
 	return fmt.Sprintf("{%s}", strings.Join(result, ", "))
 }
 
-func formatInterface(v reflect.Value, indentation uint, visited map[uintptr]struct{}) string {
+func formatInterface(v reflect.Value, indentation uint, visited map[pointerID]visitState) string {
 	return fmt.Sprintf("<%s>%s", formatType(v.Elem()), formatValue(v.Elem(), indentation, false, visited))
 }
 
