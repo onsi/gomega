@@ -1,7 +1,7 @@
 package matchers
 
 import (
-	"fmt"
+	"strings"
 
 	"github.com/onsi/gomega/format"
 	"github.com/onsi/gomega/types"
@@ -30,8 +30,21 @@ func (m *OrMatcher) Match(actual any) (success bool, err error) {
 }
 
 func (m *OrMatcher) FailureMessage(actual any) (message string) {
-	// not the most beautiful list of matchers, but not bad either...
-	return format.Message(actual, fmt.Sprintf("To satisfy at least one of these matchers: %s", m.Matchers))
+	b := strings.Builder{}
+	b.WriteString("To satisfy at least one of these matchers:\n")
+
+	for _, nested := range m.Matchers {
+		msg := nested.FailureMessage(nil)
+		msg = strings.TrimPrefix(nested.FailureMessage(nil), "Expected\n    <nil>: nil\n")
+		if msg == "" {
+			continue
+		}
+		b.WriteString("- ")
+		b.WriteString(msg)
+		b.WriteByte('\n')
+	}
+
+	return format.Message(actual, b.String())
 }
 
 func (m *OrMatcher) NegatedFailureMessage(actual any) (message string) {
