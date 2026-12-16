@@ -3,6 +3,7 @@ package format_test
 import (
 	"context"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
@@ -515,6 +516,76 @@ var _ = Describe("Format", func() {
 			It("should format single-element maps", func() {
 				m := map[string]int{"alpha": 1}
 				Expect(Object(m, 1)).Should(match("map[string]int | len:1", `{"alpha": 1}`))
+			})
+
+			It("should print string keys in sorted order, the same on every call", func() {
+				m := map[string]int{"golf": 7, "alpha": 1, "hotel": 8, "charlie": 3, "echo": 5, "bravo": 2, "foxtrot": 6, "delta": 4}
+				expected := match("map[string]int | len:8", `{"alpha": 1, "bravo": 2, "charlie": 3, "delta": 4, "echo": 5, "foxtrot": 6, "golf": 7, "hotel": 8}`)
+				for range 20 {
+					Expect(Object(m, 1)).Should(expected)
+				}
+			})
+
+			It("should sort integer keys numerically", func() {
+				m := map[int]string{10: "a", 2: "b", 1: "c", -3: "d"}
+				Expect(Object(m, 1)).Should(match("map[int]string | len:4", `{-3: "d", 1: "c", 2: "b", 10: "a"}`))
+			})
+
+			It("should sort bool keys false before true", func() {
+				m := map[bool]int{true: 1, false: 2}
+				Expect(Object(m, 1)).Should(match("map[bool]int | len:2", `{false: 2, true: 1}`))
+			})
+
+			It("should sort float keys numerically, negatives first", func() {
+				m := map[float64]string{2.5: "c", -1.5: "a", 10: "d", 0.5: "b"}
+				Expect(Object(m, 1)).Should(match("map[float64]string | len:4", `{-1.5: "a", 0.5: "b", 2.5: "c", 10: "d"}`))
+			})
+
+			It("should sort unsigned integer keys numerically", func() {
+				m := map[uint]string{10: "a", 2: "b", 100: "c", 1: "d"}
+				Expect(Object(m, 1)).Should(match("map[uint]string | len:4", `{1: "d", 2: "b", 10: "a", 100: "c"}`))
+			})
+
+			It("should sort the keys of a map[any] numerically when they are all of one kind", func() {
+				m := map[any]int{2: 1, 10: 2, -1: 3}
+				Expect(Object(m, 1)).Should(match("map[interface {}]int | len:3", `{<int>-1: 3, <int>2: 1, <int>10: 2}`))
+			})
+
+			It("should sort the keys of a map[any] by their text when they are of different kinds", func() {
+				m := map[any]int{"b": 1, 2: 2, "a": 3, 10: 4, 1.5: 5, true: 6, struct{ N int }{1}: 7}
+				expected := `{
+        <bool>true: 6,
+        <float64>1.5: 5,
+        <int>2: 2,
+        <int>10: 4,
+        <string>"a": 3,
+        <string>"b": 1,
+        <struct { N int }>{N: 1}: 7,
+    }`
+				Expect(Object(m, 1)).Should(match("map[interface {}]int | len:7", expected))
+			})
+
+			It("should print the value of a NaN key, the same on every call", func() {
+				m := map[float64]string{math.NaN(): "a", 1: "b", math.NaN(): "c", math.Inf(-1): "d"}
+				first := Object(m, 1)
+				Expect(first).Should(Equal(Indent + `<map[float64]string | len:4>: {NaN: "a", NaN: "c", -Inf: "d", 1: "b"}`))
+				for range 50 {
+					Expect(Object(m, 1)).Should(Equal(first))
+				}
+			})
+
+			It("should print a pointer shared by several values in full on the first key only, the same on every call", func() {
+				shared := &AStruct{Exported: "shared"}
+				m := map[string]*AStruct{"a": shared, "b": shared}
+				first := Object(m, 1)
+				expected := `{
+        "a": {Exported: "shared"},
+        "b": %p (cyclic reference),
+    }`
+				Expect(first).Should(match("map[string]*format_test.AStruct | len:2", expected, shared))
+				for range 50 {
+					Expect(Object(m, 1)).Should(Equal(first))
+				}
 			})
 
 			It("should format maps with nil pointer values", func() {

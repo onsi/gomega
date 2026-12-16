@@ -83,6 +83,18 @@ var _ = Describe("OrMatcher", func() {
 					"- to match error\n      <string>: bang"))
 			})
 
+			It("trims the header from each nested message when the actual is a map", func() {
+				m := Or(HaveLen(1), HaveKey("zulu"))
+				actual := map[string]int{"golf": 7, "alpha": 1, "hotel": 8, "charlie": 3, "echo": 5, "bravo": 2, "foxtrot": 6, "delta": 4}
+				Expect(m.Match(actual)).To(BeFalse())
+				Expect(m.FailureMessage(actual)).To(Equal(`Expected
+    <map[string]int | len:8>: {"alpha": 1, "bravo": 2, "charlie": 3, "delta": 4, "echo": 5, "foxtrot": 6, "golf": 7, "hotel": 8}
+To satisfy at least one of these matchers:
+- to have length 1
+- to have key
+      <string>: zulu`))
+			})
+
 			It("indents the message of a nested Or under its bullet", func() {
 				m := Or(Or(Equal(1), Equal(2)), Equal(4))
 				Expect(m.Match(3)).To(BeFalse())

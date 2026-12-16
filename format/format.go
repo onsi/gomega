@@ -7,9 +7,11 @@ Gomega's format package pretty-prints objects.  It explores input objects recurs
 package format
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -447,20 +449,79 @@ func formatSlice(v reflect.Value, indentation uint, visited map[uintptr]struct{}
 	return fmt.Sprintf("[%s]", strings.Join(result, ", "))
 }
 
-func formatMap(v reflect.Value, indentation uint, visited map[uintptr]struct{}) string {
-	// size the result from MapKeys() rather than v.Len(): if the caller mutates the map concurrently
-	// (a data race in caller code) the two can disagree, and indexing by v.Len() would panic
-	keys := v.MapKeys()
-	result := make([]string, 0, len(keys))
+type mapEntry struct {
+	key reflect.Value
+	// keyText is the formatted key, used to order keys that have no natural ordering
+	keyText string
+	value   reflect.Value
+	text    string
+}
 
+func compareMapKeys(a, b mapEntry) int {
+	ak, bk := a.key, b.key
+	if ak.Kind() == reflect.Interface && bk.Kind() == reflect.Interface && !ak.IsNil() && !bk.IsNil() && ak.Elem().Kind() == bk.Elem().Kind() {
+		ak, bk = ak.Elem(), bk.Elem()
+	}
+	switch ak.Kind() {
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		return cmp.Compare(ak.Int(), bk.Int())
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
+		return cmp.Compare(ak.Uint(), bk.Uint())
+	case reflect.Float32, reflect.Float64:
+		return cmp.Compare(ak.Float(), bk.Float())
+	case reflect.String:
+		return cmp.Compare(ak.String(), bk.String())
+	case reflect.Bool:
+		return cmp.Compare(boolToInt(ak.Bool()), boolToInt(bk.Bool()))
+	default:
+		return cmp.Compare(a.keyText, b.keyText)
+	}
+}
+
+func compareMapEntries(a, b mapEntry) int {
+	if c := compareMapKeys(a, b); c != 0 {
+		return c
+	}
+	return cmp.Compare(a.text, b.text)
+}
+
+func boolToInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+func formatMap(v reflect.Value, indentation uint, visited map[uintptr]struct{}) string {
+	// entries are sized from what MapRange yields rather than v.Len(): if the caller mutates the map
+	// concurrently (a data race in caller code) the two can disagree, and indexing by v.Len() would panic.
+	// MapRange rather than MapKeys/MapIndex so that a NaN key still yields its value.
+	var entries []mapEntry
+	iter := v.MapRange()
+	for iter.Next() {
+		key := iter.Key()
+		entries = append(entries, mapEntry{key: key, keyText: formatValue(key, indentation+1, false, visited), value: iter.Value()})
+	}
+
+	// keys are sorted so that the same map always formats the same way
+	slices.SortStableFunc(entries, compareMapKeys)
+
+	// values are formatted after sorting because the visited set makes a shared pointer print in full
+	// only the first time: formatting in map order would make the entry that prints it random
 	longest := 0
-	for _, key := range keys {
-		value := v.MapIndex(key)
-		entry := fmt.Sprintf("%s: %s", formatValue(key, indentation+1, false, visited), formatValue(value, indentation+1, false, visited))
-		result = append(result, entry)
-		if len(entry) > longest {
-			longest = len(entry)
+	for i := range entries {
+		entry := &entries[i]
+		entry.text = fmt.Sprintf("%s: %s", entry.keyText, formatValue(entry.value, indentation+1, false, visited))
+		if len(entry.text) > longest {
+			longest = len(entry.text)
 		}
+	}
+
+	// keys that compare equal (NaN) are ordered by their text
+	slices.SortStableFunc(entries, compareMapEntries)
+	result := make([]string, len(entries))
+	for i, entry := range entries {
+		result[i] = entry.text
 	}
 
 	if longest > longFormThreshold {
