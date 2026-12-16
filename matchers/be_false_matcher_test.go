@@ -18,6 +18,15 @@ var _ = Describe("BeFalse and BeFalseBecause", func() {
 		Expect(err).Should(HaveOccurred())
 	})
 
+	It("returns an error for a nil actual", func() {
+		success, err := (&BeFalseMatcher{}).Match(nil)
+		Expect(success).Should(BeFalse())
+		Expect(err).Should(MatchError("Expected a boolean.  Got:\n    <nil>: nil"))
+
+		err = InterceptGomegaFailure(func() { Expect(nil).Should(BeFalse()) })
+		Expect(err).Should(MatchError("Expected a boolean.  Got:\n    <nil>: nil"))
+	})
+
 	It("returns the passed in failure message if provided", func() {
 		x := 100
 		err := InterceptGomegaFailure(func() { Expect(x == 100).Should(BeFalse()) })
