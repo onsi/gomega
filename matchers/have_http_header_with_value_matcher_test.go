@@ -60,6 +60,28 @@ var _ = Describe("HaveHTTPHeader", func() {
 		})
 	})
 
+	When("ACTUAL is a nil *http.Response", func() {
+		It("errors", func() {
+			failures := InterceptGomegaFailures(func() {
+				var resp *http.Response
+				Expect(resp).To(HaveHTTPHeaderWithValue("bar", "baz"))
+			})
+			Expect(failures).To(HaveLen(1))
+			Expect(failures[0]).To(Equal("HaveHTTPHeaderWithValue matcher expects *http.Response or *httptest.ResponseRecorder. Got:\n    <*http.Response | 0x0>: nil"))
+		})
+	})
+
+	When("ACTUAL is a nil *httptest.ResponseRecorder", func() {
+		It("errors", func() {
+			failures := InterceptGomegaFailures(func() {
+				var resp *httptest.ResponseRecorder
+				Expect(resp).To(HaveHTTPHeaderWithValue("bar", "baz"))
+			})
+			Expect(failures).To(HaveLen(1))
+			Expect(failures[0]).To(Equal("HaveHTTPHeaderWithValue matcher expects *http.Response or *httptest.ResponseRecorder. Got:\n    <*httptest.ResponseRecorder | 0x0>: nil"))
+		})
+	})
+
 	When("EXPECTED VALUE is a matcher", func() {
 		It("can match an HTTP header", func() {
 			resp := &http.Response{}
