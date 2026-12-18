@@ -76,6 +76,26 @@ var _ = Describe("HaveHTTPBody", func() {
 		})
 	})
 
+	When("ACTUAL is a nil *http.Response", func() {
+		It("errors", func() {
+			failures := InterceptGomegaFailures(func() {
+				var resp *http.Response
+				Expect(resp).To(HaveHTTPBody("bar"))
+			})
+			Expect(failures).To(ConsistOf("HaveHTTPBody matcher expects *http.Response or *httptest.ResponseRecorder. Got:\n    <*http.Response | 0x0>: nil"))
+		})
+	})
+
+	When("ACTUAL is a nil *httptest.ResponseRecorder", func() {
+		It("errors", func() {
+			failures := InterceptGomegaFailures(func() {
+				var resp *httptest.ResponseRecorder
+				Expect(resp).To(HaveHTTPBody("bar"))
+			})
+			Expect(failures).To(ConsistOf("HaveHTTPBody matcher expects *http.Response or *httptest.ResponseRecorder. Got:\n    <*httptest.ResponseRecorder | 0x0>: nil"))
+		})
+	})
+
 	When("EXPECTED is []byte", func() {
 		It("matches the body", func() {
 			const body = "this is the body"

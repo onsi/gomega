@@ -115,6 +115,48 @@ var _ = Describe("HaveHTTPStatus", func() {
 		})
 	})
 
+	When("ACTUAL is a nil *http.Response", func() {
+		It("errors", func() {
+			failures := InterceptGomegaFailures(func() {
+				var resp *http.Response
+				Expect(resp).To(HaveHTTPStatus(http.StatusOK))
+			})
+			Expect(failures).To(HaveLen(1))
+			Expect(failures[0]).To(Equal("HaveHTTPStatus matcher expects *http.Response or *httptest.ResponseRecorder. Got:\n    <*http.Response | 0x0>: nil"))
+		})
+
+		It("errors when negated", func() {
+			failures := InterceptGomegaFailures(func() {
+				var resp *http.Response
+				Expect(resp).NotTo(HaveHTTPStatus(http.StatusOK))
+			})
+			Expect(failures).To(HaveLen(1))
+			Expect(failures[0]).To(Equal("HaveHTTPStatus matcher expects *http.Response or *httptest.ResponseRecorder. Got:\n    <*http.Response | 0x0>: nil"))
+		})
+	})
+
+	When("ACTUAL is a nil *httptest.ResponseRecorder", func() {
+		It("errors", func() {
+			failures := InterceptGomegaFailures(func() {
+				var resp *httptest.ResponseRecorder
+				Expect(resp).To(HaveHTTPStatus(http.StatusOK))
+			})
+			Expect(failures).To(HaveLen(1))
+			Expect(failures[0]).To(Equal("HaveHTTPStatus matcher expects *http.Response or *httptest.ResponseRecorder. Got:\n    <*httptest.ResponseRecorder | 0x0>: nil"))
+		})
+	})
+
+	When("the failure messages are asked for a nil ACTUAL", func() {
+		It("does not panic", func() {
+			var resp *http.Response
+			var recorder *httptest.ResponseRecorder
+			matcher := HaveHTTPStatus(http.StatusOK)
+			Expect(matcher.FailureMessage(resp)).To(Equal("Expected\ncannot format invalid HTTP response\nto have HTTP status\n    <int>: 200"))
+			Expect(matcher.NegatedFailureMessage(resp)).To(Equal("Expected\ncannot format invalid HTTP response\nnot to have HTTP status\n    <int>: 200"))
+			Expect(matcher.FailureMessage(recorder)).To(Equal("Expected\ncannot format invalid HTTP response\nto have HTTP status\n    <int>: 200"))
+		})
+	})
+
 	Describe("FailureMessage", func() {
 		It("returns a message for a single expected value", func() {
 			failures := InterceptGomegaFailures(func() {
