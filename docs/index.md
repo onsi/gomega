@@ -3039,6 +3039,24 @@ Expect(actual).To(MatchFields(IgnoreUnexportedExtras, Fields{
 
 This is useful because gstruct uses the `reflect` package to access the fields of a struct, and it will not be able to access unexported fields. 
 This is a compromise between using MatchAllFields and MatchFields with IgnoreExtras, as it allows you to ignore unexported fields without having to specify them in the matcher.
+
+If what you want is "equal, except for these fields", you may not need `gstruct` at all.  `BeComparableTo` with `cmpopts` compares the whole struct and shows a diff, and can ignore fields or compare times approximately:
+
+```go
+Expect(actual).To(BeComparableTo(expected,
+    cmpopts.IgnoreFields(Record{}, "Comment"),
+    cmpopts.EquateApproxTime(time.Second),
+))
+```
+
+To hold one field to a matcher instead of equality, combine the two with `SatisfyAll`:
+
+```go
+Expect(actual).To(SatisfyAll(
+    BeComparableTo(expected, cmpopts.IgnoreFields(Record{}, "Count")),
+    HaveField("Count", BeNumerically(">", 1)),
+))
+```
 If you prefer to list the unexported fields you want to ignore, you can use `gstruct.Ignore()` instead, the matcher will make sure to not use reflect on those fields.
 
 
