@@ -2822,7 +2822,16 @@ AfterSuite(func() {
 })
 ```
 
-> By default, `gexec.Build` uses the GOPATH specified in your environment.  You can also use `gexec.BuildIn(gopath string, packagePath string)` to specify a custom GOPATH for the build command.  This is useful to, for example, build a binary against its vendored Go dependencies.
+`gexec.Build` runs `go build` from the current working directory, so the package path you give it is resolved from the current module.  You can pass an import path of a package in your module (or in one of its dependencies), or a relative path such as `"./cmd/sprockets"`.  Any extra arguments are passed straight to `go build`.
+
+To build a package in a different module, use `go build`'s `-C` flag (Go 1.20+) to change directory first:
+
+```go
+pathToTardis, err := gexec.Build("./cmd/tardis", "-C", "/path/to/othermod")
+Ω(err).ShouldNot(HaveOccurred())
+```
+
+> `gexec.BuildIn(gopath string, packagePath string)` sets `$GOPATH` for the build command.  With modules this does not change which package is built: it only changes where Go keeps its module cache (`$GOPATH/pkg/mod`) and related state.  It is mostly useful for pre-modules GOPATH workspaces.
 
 > You can specify arbitrary environment variables for the build command – such as GOOS and GOARCH for building on other platforms – using `gexec.BuildWithEnvironment(packagePath string, envs []string)`.
 

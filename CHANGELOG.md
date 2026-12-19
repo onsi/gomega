@@ -10,6 +10,7 @@
 
 ### Maintenance
 - Enforce gofmt in CI, and format the two files that had drifted (#593)
+- Rewrite the `gexec.Build` docs for Go modules instead of GOPATH, and show how to build a package in another module with `go build`'s `-C` flag (#340)
 
 ## 1.46.0
 
