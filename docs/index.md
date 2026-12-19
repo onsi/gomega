@@ -922,6 +922,28 @@ Any other type for `EXPECTED` is an error. It is also an error for `ACTUAL` to b
 
 succeeds if and only if `ACTUAL` and  `EXPECTED` are non-nil and `errors.Is(ACTUAL, EXPECTED)` returns `true`.  This is stricter than `MatchError` which will fall back on string comparison.
 
+#### BeAssignableToError(target any)
+
+```go
+Ω(ACTUAL).Should(BeAssignableToError(&TARGET))
+```
+
+succeeds if `ACTUAL` is a non-nil `error` that is, or wraps, an error that `errors.As(ACTUAL, &TARGET)` can assign to `TARGET`.  It sees through `fmt.Errorf("%w")` wrapping and `errors.Join`.  `&TARGET` must be a non-nil pointer to an interface type or to a type that implements `error`, exactly as `errors.As` requires; where `errors.As` would panic on any other target the matcher returns an error instead.  It is also an error for `ACTUAL` to be nil or not an `error`.
+
+When the matcher succeeds `errors.As` has assigned the error it found to `TARGET`, so you can make further assertions on it:
+
+```go
+var notFound *NotFoundErr
+err := fmt.Errorf("loading config: %w", &NotFoundErr{Name: "config.yaml"})
+
+Expect(err).To(BeAssignableToError(&notFound))
+Expect(notFound.Name).To(Equal("config.yaml"))
+```
+
+`TARGET` can also be an interface, for example `var timeout interface{ Timeout() bool }`, to match any error in the chain that implements it.  A `TARGET` of type `error` matches any non-nil error and receives the outermost one, as `errors.As` does.
+
+This is a separate matcher from `MatchError` because a pointer to an error is itself an error, so `MatchError(&notFound)` would be ambiguous between comparing against the pointer and passing a target to `errors.As`.
+
 ### Working with Channels
 
 #### BeClosed()

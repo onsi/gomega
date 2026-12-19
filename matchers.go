@@ -164,6 +164,26 @@ func MatchErrorStrictly(expected error) types.GomegaMatcher {
 	}
 }
 
+// BeAssignableToError succeeds if actual is a non-nil error that is, or wraps, an error assignable to the
+// type target points to, according to errors.As(actual, target).  It sees through fmt.Errorf("%w") wrapping
+// and errors.Join.
+//
+// target must be a non-nil pointer to an interface type or to a type that implements error, exactly as
+// errors.As requires.  Any other target is an error rather than a panic.
+//
+// On success the matching error is assigned to *target, so it can be inspected afterwards:
+//
+//	var notFound *NotFoundErr
+//	Expect(err).To(BeAssignableToError(&notFound))
+//	Expect(notFound.Name).To(Equal("config.yaml"))
+//
+// It is an error for actual to be nil or an object that does not implement the error interface.
+func BeAssignableToError(target any) types.GomegaMatcher {
+	return &matchers.BeAssignableToErrorMatcher{
+		Target: target,
+	}
+}
+
 // BeClosed succeeds if actual is a closed channel.
 // It is an error to pass a non-channel to BeClosed, it is also an error to pass nil
 //
