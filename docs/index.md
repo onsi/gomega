@@ -754,6 +754,16 @@ When both `ACTUAL` and `EXPECTED` are a very long strings, it will attempt to pr
 
 uses [`gocmp.Equal`](http://github.com/google/go-cmp) from `github.com/google/go-cmp` to compare `ACTUAL` with `EXPECTED`.  This performs a deep object comparison like `reflect.DeepEqual` but offers a few additional configuration options.  Learn more at the [go-cmp godocs](https://pkg.go.dev/github.com/google/go-cmp).
 
+The options make it a handy way to compare slices of structs on just the fields you care about.  For example, to compare everything but an `ID` that the code under test generates:
+
+```go
+import "github.com/google/go-cmp/cmp/cmpopts"
+
+Ω(items).Should(BeComparableTo(expectedItems, cmpopts.IgnoreFields(Item{}, "ID")))
+```
+
+On a mismatch the failure shows a diff of the two slices.  To check each element with a matcher instead, build one matcher per expected element and pass them to `HaveExactElements` (or `ConsistOf` when order doesn't matter).
+
 #### BeEquivalentTo(expected any)
 
 ```go

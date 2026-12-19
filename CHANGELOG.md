@@ -12,6 +12,7 @@
 - Enforce gofmt in CI, and format the two files that had drifted (#593)
 - Rewrite the `gexec.Build` docs for Go modules instead of GOPATH, and show how to build a package in another module with `go build`'s `-C` flag (#340)
 - Point to [fdooze](https://github.com/thediveo/fdooze), a separate Linux-only package, for detecting leaked file descriptors in the `gleak` docs (#545)
+- Show how to compare slices of structs on chosen fields with `BeComparableTo` and `cmpopts` (#724)
 
 ## 1.46.0
 
