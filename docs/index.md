@@ -281,6 +281,70 @@ key := format.RegisterCustomFormatter(myFormatter)
 format.UnregisterCustomFormatter(key)
 ```
 
+### Seeing Every Failure at Once: VerifyAll
+
+A failed assertion ends the spec (or, with `NewWithT`, the test), so you only ever learn about the first thing that is wrong.  Sometimes you'd rather see everything that is wrong in one go - when checking all the fields of a response, say.  `VerifyAll` runs a function to the end and reports every assertion that failed in it as a single failure:
+
+```go
+VerifyAll(func() {
+    Expect(resp.StatusCode).To(Equal(200))
+    Expect(resp.Header.Get("Content-Type")).To(Equal("application/json"))
+    Expect(body.ID).To(Equal(42))
+})
+```
+
+If the status code and the ID are both wrong, Gomega reports:
+
+```
+VerifyAll: 2 assertions failed
+
+/path/to/response_test.go:12
+    Expected
+        <int>: 500
+    to equal
+        <int>: 200
+
+/path/to/response_test.go:14
+    Expected
+        <int>: 7
+    to equal
+        <int>: 42
+```
+
+Each failed assertion is listed in the order it ran, with the file and line of the `Expect` that made it (a helper that makes its assertions with an [offset](#making-assertions-in-helper-functions), `ExpectWithOffset(1, ...)` or `.WithOffset(1)`, is listed at the line that called it; `GinkgoHelper()` does not apply here, as the location is Gomega's own).  The failure itself is reported at the line that called `VerifyAll`.  If everything passes, `VerifyAll` does nothing.
+
+There are two ways to call `VerifyAll`, and which one you get depends on the signature of the function you pass in:
+
+- **`func()`** makes its assertions with the global `Expect`, `Eventually` and `Consistently`, as above.  To catch their failures `VerifyAll` temporarily replaces the global fail handler (this is how `InterceptGomegaFailures` works too, which returns the failure messages to you instead of reporting them), and puts it back when the function returns.  That makes this form **unsafe to use from several goroutines at once**: another goroutine's failures would be caught by the replacement handler.  Don't call it from several goroutines at once, and don't make assertions from goroutines the function starts.
+- **`func(g Gomega)`** makes its assertions through the `g` it is handed - `g.Expect`, `g.Eventually`, `g.Consistently` - just like the functions you [pass to `Eventually`](#category-3-making-assertions-in-the-function-passed-into-eventually).  `g` is a fresh Gomega that records its failures, and the global fail handler is never touched, so it is safe to use in parallel goroutines (every call reports only its own failures):
+
+```go
+VerifyAll(func(g Gomega) {
+    g.Expect(resp.StatusCode).To(Equal(200))
+    g.Eventually(session).Should(gbytes.Say("ready"))
+    expectValidWidget(g, widget)
+})
+```
+
+If the function panics, `VerifyAll` reports the failures it had recorded so far (saying that the function then panicked and with what) and raises the original panic again.  Handing `VerifyAll` anything other than one of these two kinds of function is itself a failure, and `VerifyAll` does not run it.
+
+Anything that ends the spec directly inside the function wins, and the failures recorded so far are lost: `Skip`, Ginkgo's `Fail`, and - in the `func(g Gomega)` form - a stray global `Expect` where you meant `g.Expect`.
+
+`VerifyAll` reports through the global fail handler, so it needs one: `RegisterFailHandler(Fail)` when you use Ginkgo, or `RegisterTestingT(t)` with Golang's [XUnit-style tests](#using-gomega-with-golangs-xunit-style-tests), even if you make your other assertions with `NewWithT(t)`:
+
+```go
+func TestResponse(t *testing.T) {
+    RegisterTestingT(t)
+
+    VerifyAll(func() {
+        Expect(resp.StatusCode).To(Equal(200))
+        Expect(body.ID).To(Equal(42))
+    })
+}
+```
+
+`VerifyAll` is a package-level function; it is not a method on `Gomega`.
+
 ## Making Asynchronous Assertions
 
 Gomega has support for making *asynchronous* assertions.  There are two functions that provide this support: `Eventually` and `Consistently`.
