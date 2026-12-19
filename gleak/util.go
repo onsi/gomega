@@ -19,7 +19,9 @@ func G(actual any, matchername string) (Goroutine, error) {
 		case Goroutine:
 			return actual, nil
 		case *Goroutine:
-			return *actual, nil
+			if actual != nil {
+				return *actual, nil
+			}
 		}
 	}
 	return Goroutine{},
