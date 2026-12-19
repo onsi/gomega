@@ -16,6 +16,8 @@ jobs:
         go-version: 'oldstable'
     - uses: actions/checkout@v7
     - run: go mod tidy && git diff --exit-code go.mod go.sum
+    # One Go version only: gofmt's output can differ between releases, so the matrix would disagree with itself.
+    - run: test -z "$(gofmt -l .)" || (gofmt -l . && exit 1)
     # master is the full tree: it has tests and requires Ginkgo.  Releases ship a stripped tree on
     # master-lite, and merging that back would silently delete both; this says so plainly.
     - run: scripts/check-full-tree.sh

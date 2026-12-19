@@ -34,6 +34,8 @@ Expect(result).To(Equal("foo"))
 Expect(DoSomethingHard()).To(Equal("foo"))   // passes only if return is ("foo", nil)
 ```
 
+Want the value rather than an assertion? The opt-in `github.com/onsi/gomega/success` package (dot-import it) unwraps the pair and fails at the calling line if the error is non-nil: `foo := Successfully(Bar(42))`. Inside an `Eventually(func(g Gomega) {...})` callback use `SuccessfullyFetch(Bar(42)).In(g)` instead — see `gomega:async`.
+
 ## Succeed and HaveOccurred
 
 For a function returning **only** `error`, use `Succeed`:
@@ -81,6 +83,17 @@ Expect(ACTUAL).To(Equal(EXPECTED), func() string { return expensive() })
 ```
 
 The `func() string` form is **lazily evaluated** — only called if the assertion fails — so use it for any annotation that's expensive to build.
+
+## Reporting every failure at once
+
+A failed assertion ends the spec, so you see only the first problem. `VerifyAll` runs a function to the end and reports every failed assertion in it as one failure, each with its file and line. Use the `func(g Gomega)` form and assert through `g`; the `func()` form takes global `Expect`s but swaps the global fail handler, so it is not goroutine-safe. It reports through the global fail handler, so `RegisterFailHandler` or `RegisterTestingT(t)` is needed:
+
+```go
+VerifyAll(func(g Gomega) {
+    g.Expect(resp.StatusCode).To(Equal(200))
+    g.Expect(body.ID).To(Equal(42))
+})
+```
 
 ## Adjusting failure output
 

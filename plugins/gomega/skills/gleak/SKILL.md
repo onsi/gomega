@@ -86,6 +86,8 @@ Eventually(gleak.Goroutines).ShouldNot(gleak.HaveLeaked(
 ))
 ```
 
+gleak finds goroutines only. For leaked file descriptors (Linux only) see the separate [fdooze](https://github.com/thediveo/fdooze), which follows the same snapshot-then-check style.
+
 ## Ginkgo `-p` (parallel)
 
 **Running with `ginkgo -p` adds a background goroutine** for Ginkgo↔package communication that will look leaked. Call `gleak.IgnoreGinkgoParallelClient()` at the start of each package's `BeforeSuite` so gleak adds it to the ignore list:

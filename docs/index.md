@@ -281,6 +281,70 @@ key := format.RegisterCustomFormatter(myFormatter)
 format.UnregisterCustomFormatter(key)
 ```
 
+### Seeing Every Failure at Once: VerifyAll
+
+A failed assertion ends the spec (or, with `NewWithT`, the test), so you only ever learn about the first thing that is wrong.  Sometimes you'd rather see everything that is wrong in one go - when checking all the fields of a response, say.  `VerifyAll` runs a function to the end and reports every assertion that failed in it as a single failure:
+
+```go
+VerifyAll(func() {
+    Expect(resp.StatusCode).To(Equal(200))
+    Expect(resp.Header.Get("Content-Type")).To(Equal("application/json"))
+    Expect(body.ID).To(Equal(42))
+})
+```
+
+If the status code and the ID are both wrong, Gomega reports:
+
+```
+VerifyAll: 2 assertions failed
+
+/path/to/response_test.go:12
+    Expected
+        <int>: 500
+    to equal
+        <int>: 200
+
+/path/to/response_test.go:14
+    Expected
+        <int>: 7
+    to equal
+        <int>: 42
+```
+
+Each failed assertion is listed in the order it ran, with the file and line of the `Expect` that made it (a helper that makes its assertions with an [offset](#making-assertions-in-helper-functions), `ExpectWithOffset(1, ...)` or `.WithOffset(1)`, is listed at the line that called it; `GinkgoHelper()` does not apply here, as the location is Gomega's own).  The failure itself is reported at the line that called `VerifyAll`.  If everything passes, `VerifyAll` does nothing.
+
+There are two ways to call `VerifyAll`, and which one you get depends on the signature of the function you pass in:
+
+- **`func()`** makes its assertions with the global `Expect`, `Eventually` and `Consistently`, as above.  To catch their failures `VerifyAll` temporarily replaces the global fail handler (this is how `InterceptGomegaFailures` works too, which returns the failure messages to you instead of reporting them), and puts it back when the function returns.  That makes this form **unsafe to use from several goroutines at once**: another goroutine's failures would be caught by the replacement handler.  Don't call it from several goroutines at once, and don't make assertions from goroutines the function starts.
+- **`func(g Gomega)`** makes its assertions through the `g` it is handed - `g.Expect`, `g.Eventually`, `g.Consistently` - just like the functions you [pass to `Eventually`](#category-3-making-assertions-in-the-function-passed-into-eventually).  `g` is a fresh Gomega that records its failures, and the global fail handler is never touched, so it is safe to use in parallel goroutines (every call reports only its own failures):
+
+```go
+VerifyAll(func(g Gomega) {
+    g.Expect(resp.StatusCode).To(Equal(200))
+    g.Eventually(session).Should(gbytes.Say("ready"))
+    expectValidWidget(g, widget)
+})
+```
+
+If the function panics, `VerifyAll` reports the failures it had recorded so far (saying that the function then panicked and with what) and raises the original panic again.  Handing `VerifyAll` anything other than one of these two kinds of function is itself a failure, and `VerifyAll` does not run it.
+
+Anything that ends the spec directly inside the function wins, and the failures recorded so far are lost: `Skip`, Ginkgo's `Fail`, and - in the `func(g Gomega)` form - a stray global `Expect` where you meant `g.Expect`.
+
+`VerifyAll` reports through the global fail handler, so it needs one: `RegisterFailHandler(Fail)` when you use Ginkgo, or `RegisterTestingT(t)` with Golang's [XUnit-style tests](#using-gomega-with-golangs-xunit-style-tests), even if you make your other assertions with `NewWithT(t)`:
+
+```go
+func TestResponse(t *testing.T) {
+    RegisterTestingT(t)
+
+    VerifyAll(func() {
+        Expect(resp.StatusCode).To(Equal(200))
+        Expect(body.ID).To(Equal(42))
+    })
+}
+```
+
+`VerifyAll` is a package-level function; it is not a method on `Gomega`.
+
 ## Making Asynchronous Assertions
 
 Gomega has support for making *asynchronous* assertions.  There are two functions that provide this support: `Eventually` and `Consistently`.
@@ -408,7 +472,7 @@ Eventually(FetchFullName).WithArguments(1138).Should(Equal("Wookie"))
 
 `WithArguments()` supports multiple arguments as well as variadic arguments.
 
-It is important to note that the function passed into Eventually is invoked **synchronously** when polled.  `Eventually` does not (in fact, it cannot) kill the function if it takes longer to return than `Eventually`'s configured timeout.  This is where using a `context.Context` can be helpful.  Here is an example that leverages Gingko's support for interruptible nodes and spec timeouts:
+It is important to note that the function passed into Eventually is invoked **synchronously** when polled.  `Eventually` does not (in fact, it cannot) kill the function if it takes longer to return than `Eventually`'s configured timeout.  This is where using a `context.Context` can be helpful: a function that watches its context can be told to stop.  Here is an example that leverages Gingko's support for interruptible nodes and spec timeouts:
 
 ```go
 It("fetches the correct count", func(ctx SpecContext) {
@@ -431,6 +495,8 @@ It("fetches the correct count", func(ctx SpecContext) {
 
 now the `ctx` `SpecContext` is used both by `Eventually` and `client.FetchCount` and the `"/users"` argument is passed in after the `ctx` argument.
 
+The context that `Eventually` injects is not quite the one you provided: it is derived from it, so it carries the same values (and is cancelled when yours is), but it also ends when `Eventually`'s timeout elapses.  (This applies whenever `Eventually` has a timeout: if you provide a context but no explicit timeout, `Eventually` applies none, as described [above](#category-2-making-eventually-assertions-on-functions), and the function receives your context unchanged unless you opt in with `EnforceDefaultTimeoutsWhenUsingContexts()`.)  A function that blocks on its context is therefore released at the timeout and `Eventually` fails right then with `Timed out`, instead of waiting for the function to return on its own.  If your context has an earlier deadline, that deadline is the one that applies.  `Eventually` hands the function one context for the whole assertion, not a new one per poll, ends it at the timeout - cutting short any poll still in flight then - and cancels it once the assertion returns, so a function that passes its context to a goroutine that is meant to outlive the assertion should use its own context for that goroutine instead.  If the function's context parameter is an interface that the derived context does not satisfy, such as Ginkgo's `SpecContext`, the function receives the context you provided, unchanged.
+
 The use of a context also allows you to specify a single timeout across a collection of `Eventually` assertions:
 
 ```go
@@ -445,7 +511,7 @@ It("adds a few books and checks the count", func(ctx SpecContext) {
 }, SpecTimeout(time.Second * 5))
 ```
 
-In addition, Gingko's `SpecContext` allows Gomega to tell Ginkgo about the status of a currently running `Eventually` whenever a Progress Report is generated.  So, if a spec times out while running an `Eventually` Ginkgo will not only show you which `Eventually` was running when the timeout occurred, but will also include the failure the `Eventually` was hitting when the timeout occurred.
+In addition, Ginkgo's `SpecContext` allows Gomega to tell Ginkgo about the status of a currently running `Eventually` whenever a Progress Report is generated.  So, if a spec times out while running an `Eventually` Ginkgo will not only show you which `Eventually` was running when the timeout occurred, but will also include the failure the `Eventually` was hitting when the timeout occurred.  The same goes for any Progress Report: run Ginkgo with `--poll-progress-after=30s` (or decorate a spec with `PollProgressAfter`) and a spec that is still waiting on an `Eventually` that was given the spec's `SpecContext` after that long prints a report showing the `Eventually` and its latest failure, which is the easiest way to see what a slow CI run is stuck on.
 
 #### Category 3: Making assertions _in_ the function passed into `Eventually`
 
@@ -530,6 +596,8 @@ To assert that nothing gets sent to a channel.
 As with `Eventually`, you can also pass `Consistently` a function.  In fact, `Consistently` works with the three categories of `ACTUAL` value outlined for `Eventually` in the section above.
 
 If `Consistently` is passed a `context.Context` it will exit if the context is cancelled - however it will always register the cancellation of the context as a failure.  That is, the context is not used to control the duration of `Consistently` - that is always done by the `DURATION` parameter; instead, the context is used to allow `Consistently` to bail out early if it's time for the spec to finish up (e.g. a timeout has elapsed, or the user has sent an interrupt signal).
+
+A function that takes a `context.Context` and has one injected by `Consistently` receives the context you provided, unchanged.  Unlike `Eventually`, `Consistently` puts no deadline on it, so a poll still running when the `DURATION` elapses is allowed to finish rather than being cancelled.
 
 When no explicit duration is provided, `Consistently` will use the default duration.  Unlike `Eventually`, this behavior holds whether or not a context is provided.
 
@@ -750,6 +818,16 @@ When both `ACTUAL` and `EXPECTED` are a very long strings, it will attempt to pr
 
 uses [`gocmp.Equal`](http://github.com/google/go-cmp) from `github.com/google/go-cmp` to compare `ACTUAL` with `EXPECTED`.  This performs a deep object comparison like `reflect.DeepEqual` but offers a few additional configuration options.  Learn more at the [go-cmp godocs](https://pkg.go.dev/github.com/google/go-cmp).
 
+The options make it a handy way to compare slices of structs on just the fields you care about.  For example, to compare everything but an `ID` that the code under test generates:
+
+```go
+import "github.com/google/go-cmp/cmp/cmpopts"
+
+Ω(items).Should(BeComparableTo(expectedItems, cmpopts.IgnoreFields(Item{}, "ID")))
+```
+
+On a mismatch the failure shows a diff of the two slices.  To check each element with a matcher instead, build one matcher per expected element and pass them to `HaveExactElements` (or `ConsistOf` when order doesn't matter).
+
 #### BeEquivalentTo(expected any)
 
 ```go
@@ -893,6 +971,39 @@ succeeds if `ACTUAL` is `nil`.  The intended usage is
 
 where `FUNCTION()` is a function call that returns an error-type as its *first or only* return value.  See [Handling Errors](#handling-errors) for a more detailed discussion.
 
+#### Successfully(VALUE, ERR) (the opt-in `success` package)
+
+If you'd rather have the value than assert on it, `Successfully` returns the first value of a `(value, error)` pair and fails the spec if the error is non-nil:
+
+```go
+import . "github.com/onsi/gomega/success"
+
+foo := Successfully(Bar(42))
+Ω(foo.Name).Should(Equal("bar"))
+```
+
+It lives in its own package so you can dot-import it only where you want it, and it never collides with a `Successfully` of your own when you dot-import Gomega.  The failure is attributed to the line that called `Successfully`.  If your fail handler returns rather than panicking (Ginkgo's panics) `Successfully` returns the zero value.
+
+Inside the function you pass to `Eventually(func(g Gomega) {...})`, use `SuccessfullyFetch(...).In(g)` instead.  `Successfully` fails through the global Gomega, so a failure there fails the spec instead of making `Eventually` try again; `In` fails through the `g` that `Eventually` hands you, so it retries:
+
+```go
+Eventually(func(g Gomega) {
+    foo := SuccessfullyFetch(Bar(42)).In(g)
+    g.Expect(foo.Name).To(Equal("bar"))
+}).Should(Succeed())
+```
+
+`In` returns the value if the error is nil, and otherwise fails through `g` at the line that called `In`.  It is spelled `SuccessfullyFetch(...).In(g)` because Go can spread a multi-value call such as `Bar(42)` only as the sole arguments of another call, so `Successfully(g, Bar(42))` does not compile.
+
+There is deliberately only the two-value form.  If you want one for three values, it's three lines:
+
+```go
+func Successfully2[A, B any](a A, b B, err error) (A, B) {
+    Expect(err).WithOffset(1).NotTo(HaveOccurred())
+    return a, b
+}
+```
+
 #### MatchError(expected any)
 
 ```go
@@ -917,6 +1028,28 @@ Any other type for `EXPECTED` is an error. It is also an error for `ACTUAL` to b
 ```
 
 succeeds if and only if `ACTUAL` and  `EXPECTED` are non-nil and `errors.Is(ACTUAL, EXPECTED)` returns `true`.  This is stricter than `MatchError` which will fall back on string comparison.
+
+#### BeAssignableToError(target any)
+
+```go
+Ω(ACTUAL).Should(BeAssignableToError(&TARGET))
+```
+
+succeeds if `ACTUAL` is a non-nil `error` that is, or wraps, an error that `errors.As(ACTUAL, &TARGET)` can assign to `TARGET`.  It sees through `fmt.Errorf("%w")` wrapping and `errors.Join`.  `&TARGET` must be a non-nil pointer to an interface type or to a type that implements `error`, exactly as `errors.As` requires; where `errors.As` would panic on any other target the matcher returns an error instead.  It is also an error for `ACTUAL` to be nil or not an `error`.
+
+When the matcher succeeds `errors.As` has assigned the error it found to `TARGET`, so you can make further assertions on it:
+
+```go
+var notFound *NotFoundErr
+err := fmt.Errorf("loading config: %w", &NotFoundErr{Name: "config.yaml"})
+
+Expect(err).To(BeAssignableToError(&notFound))
+Expect(notFound.Name).To(Equal("config.yaml"))
+```
+
+`TARGET` can also be an interface, for example `var timeout interface{ Timeout() bool }`, to match any error in the chain that implements it.  A `TARGET` of type `error` matches any non-nil error and receives the outermost one, as `errors.As` does.
+
+This is a separate matcher from `MatchError` because a pointer to an error is itself an error, so `MatchError(&notFound)` would be ambiguous between comparing against the pointer and passing a target to `errors.As`.
 
 ### Working with Channels
 
@@ -1064,7 +1197,7 @@ succeeds if `ACTUAL` contains the substring generated by:
 fmt.Sprintf(STRING, ARGS...)
 ```
 
-`ACTUAL` must either be a `string`, `[]byte` or a `Stringer` (a type implementing the `String()` method).  Any other input is an error.
+`ACTUAL` must either be a `string`, `[]byte`, a `json.RawMessage` or a `Stringer` (a type implementing the `String()` method).  Any other input is an error.
 
 > Note, of course, that the `ARGS...` are not required.  They are simply a convenience to allow you to build up strings programmatically inline in the matcher.
 
@@ -1080,7 +1213,7 @@ succeeds if `ACTUAL` has the string prefix generated by:
 fmt.Sprintf(STRING, ARGS...)
 ```
 
-`ACTUAL` must either be a `string`, `[]byte` or a `Stringer` (a type implementing the `String()` method).  Any other input is an error.
+`ACTUAL` must either be a `string`, `[]byte`, a `json.RawMessage` or a `Stringer` (a type implementing the `String()` method).  Any other input is an error.
 
 > Note, of course, that the `ARGS...` are not required.  They are simply a convenience to allow you to build up strings programmatically inline in the matcher.
 
@@ -1096,7 +1229,7 @@ succeeds if `ACTUAL` has the string suffix generated by:
 fmt.Sprintf(STRING, ARGS...)
 ```
 
-`ACTUAL` must either be a `string`, `[]byte` or a `Stringer` (a type implementing the `String()` method).  Any other input is an error.
+`ACTUAL` must either be a `string`, `[]byte`, a `json.RawMessage` or a `Stringer` (a type implementing the `String()` method).  Any other input is an error.
 
 > Note, of course, that the `ARGS...` are not required.  They are simply a convenience to allow you to build up strings programmatically inline in the matcher.
 
@@ -1112,7 +1245,7 @@ succeeds if `ACTUAL` is matched by the regular expression string generated by:
 fmt.Sprintf(STRING, ARGS...)
 ```
 
-`ACTUAL` must either be a `string`, `[]byte` or a `Stringer` (a type implementing the `String()` method).  Any other input is an error.  It is also an error for the regular expression to fail to compile.
+`ACTUAL` must either be a `string`, `[]byte`, a `json.RawMessage` or a `Stringer` (a type implementing the `String()` method).  Any other input is an error.  It is also an error for the regular expression to fail to compile.
 
 > Note, of course, that the `ARGS...` are not required.  They are simply a convenience to allow you to build up strings programmatically inline in the matcher.
 
@@ -1122,7 +1255,7 @@ fmt.Sprintf(STRING, ARGS...)
 Ω(ACTUAL).Should(MatchJSON(EXPECTED))
 ```
 
-Both `ACTUAL` and `EXPECTED` must be a `string`, `[]byte` or a `Stringer`.  `MatchJSON` succeeds if both `ACTUAL` and `EXPECTED` are JSON representations of the same object.  This is verified by parsing both `ACTUAL` and `EXPECTED` and then asserting equality on the resulting objects with `reflect.DeepEqual`.  By doing this `MatchJSON` avoids any issues related to white space, formatting, and key-ordering.  Numbers are compared as `float64`s, except for integers too large to be represented exactly by a `float64` (beyond ±2^53) and for numbers too large to fit in a `float64` at all, which are compared exactly.  So `12345678901234567890` matches `1.234567890123456789e19` but not `12345678901234567891`.
+Both `ACTUAL` and `EXPECTED` must be a `string`, `[]byte`, a `json.RawMessage` or a `Stringer`.  `MatchJSON` succeeds if both `ACTUAL` and `EXPECTED` are JSON representations of the same object.  This is verified by parsing both `ACTUAL` and `EXPECTED` and then asserting equality on the resulting objects with `reflect.DeepEqual`.  By doing this `MatchJSON` avoids any issues related to white space, formatting, and key-ordering.  Numbers are compared as `float64`s, except for integers too large to be represented exactly by a `float64` (beyond ±2^53) and for numbers too large to fit in a `float64` at all, which are compared exactly.  So `12345678901234567890` matches `1.234567890123456789e19` but not `12345678901234567891`.
 
 It is an error for either `ACTUAL` or `EXPECTED` to be invalid JSON.
 
@@ -1134,7 +1267,7 @@ In some cases it is useful to match two JSON strings while ignoring list order. 
 Ω(ACTUAL).Should(MatchXML(EXPECTED))
 ```
 
-Both `ACTUAL` and `EXPECTED` must be a `string`, `[]byte` or a `Stringer`.  `MatchXML` succeeds if both `ACTUAL` and `EXPECTED` are XML representations of the same object.  This is verified by parsing both `ACTUAL` and `EXPECTED` and then asserting equality on the resulting objects with `reflect.DeepEqual`.  By doing this `MatchXML` avoids any issues related to white space or formatting.
+Both `ACTUAL` and `EXPECTED` must be a `string`, `[]byte`, a `json.RawMessage` or a `Stringer`.  `MatchXML` succeeds if both `ACTUAL` and `EXPECTED` are XML representations of the same object.  This is verified by parsing both `ACTUAL` and `EXPECTED` and then asserting equality on the resulting objects with `reflect.DeepEqual`.  By doing this `MatchXML` avoids any issues related to white space or formatting.
 
 Namespace prefixes are ignored: element and attribute names are compared by namespace URI, and the namespace declarations on each element (`xmlns="..."` and `xmlns:prefix="..."`) are compared by the URIs they declare, not the prefixes they bind.  So `<a xmlns:p="urn:u"><p:b/></a>` matches `<a xmlns:q="urn:u"><q:b/></a>` and `<a xmlns="urn:u"><b/></a>` matches `<p:a xmlns:p="urn:u"><p:b/></p:a>`.  The namespace URIs declared on each element must still match, even if they are unused, so `<a xmlns:p="urn:u"/>` matches neither `<a/>` nor `<a xmlns:p="urn:v"/>`.
 
@@ -1146,7 +1279,7 @@ It is an error for either `ACTUAL` or `EXPECTED` to be invalid XML.
 Ω(ACTUAL).Should(MatchYAML(EXPECTED))
 ```
 
-Both `ACTUAL` and `EXPECTED` must be a `string`, `[]byte` or a `Stringer`.  `MatchYAML` succeeds if both `ACTUAL` and `EXPECTED` are YAML representations of the same object.  This is verified by parsing both `ACTUAL` and `EXPECTED` and then asserting equality on the resulting objects with `reflect.DeepEqual`.  By doing this `MatchYAML` avoids any issues related to white space, formatting, and key-ordering.
+Both `ACTUAL` and `EXPECTED` must be a `string`, `[]byte`, a `json.RawMessage` or a `Stringer`.  `MatchYAML` succeeds if both `ACTUAL` and `EXPECTED` are YAML representations of the same object.  This is verified by parsing both `ACTUAL` and `EXPECTED` and then asserting equality on the resulting objects with `reflect.DeepEqual`.  By doing this `MatchYAML` avoids any issues related to white space, formatting, and key-ordering.
 
 If `ACTUAL` or `EXPECTED` is a stream of several YAML documents (separated by `---`), every document is compared, in order, and both streams must contain the same number of documents.  Empty documents - such as those produced by a leading or trailing `---` - are ignored.
 
@@ -2224,7 +2357,7 @@ Describe("The sprockets client", func() {
 })
 ```
 
-Here we append a `VerifyRequest` handler to the `server` and call `client.FetchSprockets`.  This call (assuming it's a blocking call) will make a round-trip to the test `server` before returning.  The test `server` receives the request and passes it through the `VerifyRequest` handler which will validate that the request is a `GET` request hitting the `/sprockets` endpoint.  If it's not, the test will fail.
+Here we append a `VerifyRequest` handler to the `server` and call `client.FetchSprockets`.  This call (assuming it's a blocking call) will make a round-trip to the test `server` before returning.  The test `server` receives the request and passes it through the `VerifyRequest` handler which will validate that the request is a `GET` request hitting the `/sprockets` endpoint.  If it's not, the test will fail.  Every `Verify*` handler's failure message opens with the request it was checking - its method and path and query - for example `GET /sprockets?filter=FOOD: Method mismatch`.
 
 Note that the test can pass trivially if `client.FetchSprockets()` doesn't actually make a request.  To guard against this you can assert that the `server` has actually received a request.  All the requests received by the server are saved off and made available via `server.ReceivedRequests()`.  We use this to assert that there should have been exactly one received requests.
 
@@ -2772,7 +2905,16 @@ AfterSuite(func() {
 })
 ```
 
-> By default, `gexec.Build` uses the GOPATH specified in your environment.  You can also use `gexec.BuildIn(gopath string, packagePath string)` to specify a custom GOPATH for the build command.  This is useful to, for example, build a binary against its vendored Go dependencies.
+`gexec.Build` runs `go build` from the current working directory, so the package path you give it is resolved from the current module.  You can pass an import path of a package in your module (or in one of its dependencies), or a relative path such as `"./cmd/sprockets"`.  Any extra arguments are passed straight to `go build`.
+
+To build a package in a different module, use `go build`'s `-C` flag (Go 1.20+) to change directory first:
+
+```go
+pathToTardis, err := gexec.Build("./cmd/tardis", "-C", "/path/to/othermod")
+Ω(err).ShouldNot(HaveOccurred())
+```
+
+> `gexec.BuildIn(gopath string, packagePath string)` sets `$GOPATH` for the build command.  With modules this does not change which package is built: it only changes where Go keeps its module cache (`$GOPATH/pkg/mod`) and related state.  It is mostly useful for pre-modules GOPATH workspaces.
 
 > You can specify arbitrary environment variables for the build command – such as GOOS and GOARCH for building on other platforms – using `gexec.BuildWithEnvironment(packagePath string, envs []string)`.
 
@@ -2970,7 +3112,26 @@ Expect(actual).To(MatchFields(IgnoreUnexportedExtras, Fields{
 
 This is useful because gstruct uses the `reflect` package to access the fields of a struct, and it will not be able to access unexported fields. 
 This is a compromise between using MatchAllFields and MatchFields with IgnoreExtras, as it allows you to ignore unexported fields without having to specify them in the matcher.
+
 If you prefer to list the unexported fields you want to ignore, you can use `gstruct.Ignore()` instead, the matcher will make sure to not use reflect on those fields.
+
+If what you want is "equal, except for these fields", you may not need `gstruct` at all.  `BeComparableTo` with `cmpopts` compares the whole struct and shows a diff, and can ignore fields or compare times approximately:
+
+```go
+Expect(actual).To(BeComparableTo(expected,
+    cmpopts.IgnoreFields(Record{}, "Comment"),
+    cmpopts.EquateApproxTime(time.Second),
+))
+```
+
+To hold one field to a matcher instead of equality, combine the two with `SatisfyAll`:
+
+```go
+Expect(actual).To(SatisfyAll(
+    BeComparableTo(expected, cmpopts.IgnoreFields(Record{}, "Count")),
+    HaveField("Count", BeNumerically(">", 1)),
+))
+```
 
 
 #### Ignore missing fields
@@ -3874,6 +4035,25 @@ should not use them. Yet, logging, debugging and testing looks like a sane and
 solid exemption from his rule, not least `runtime.Stack` includes the `goids`
 for
 some reason.
+
+### Leaked File Descriptors
+
+`gleak` finds leaked goroutines, but not leaked file descriptors.  For those, there is the separate package [fdooze](https://github.com/thediveo/fdooze) by [@thediveo](https://github.com/thediveo).  It works in the same style as `gleak`, but it is Linux-only and is maintained outside of Gomega.
+
+You take a snapshot of the good file descriptors, and then check that nothing leaked beyond it:
+
+```go
+import . "github.com/thediveo/fdooze"
+
+BeforeEach(func() {
+    goodfds := Filedescriptors()
+    DeferCleanup(func() {
+        Expect(Filedescriptors()).NotTo(HaveLeakedFds(goodfds))
+    })
+})
+```
+
+See the fdooze README for details, including how to check processes launched with `gexec`.
 
 ### Credits
 

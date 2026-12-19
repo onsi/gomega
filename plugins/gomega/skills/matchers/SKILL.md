@@ -40,6 +40,7 @@ Also surfaced in `gomega:assertions`, which covers the multi-return error idiom.
 - `Succeed()` — actual error is `nil`. Idiom: `Expect(fn()).To(Succeed())` for funcs returning error first/only.
 - `MatchError(expected, [funcDescription])` — **polymorphic**: `string` → `err.Error() == s`; `error` → `errors.Is` then `reflect.DeepEqual` against wrapped errors; matcher → applied to `err.Error()`; `func(error) bool` → predicate (**requires** the description second arg).
 - `MatchErrorStrictly(expected)` — succeeds only if both non-nil and `errors.Is(actual, expected)`; no string fallback.
+- `BeAssignableToError(&target)` — `errors.As(actual, &target)`: an error in the chain (through `%w` wrapping and `errors.Join`) is assignable to `target`, a non-nil pointer to an error type or interface. On success the found error is assigned to `target`, so assert on it afterwards. A bad target is a matcher error, not a panic.
 
 ## Working with Channels
 
@@ -57,7 +58,7 @@ Actual must be a filepath `string`.
 
 ## Working with Strings, JSON and YAML
 
-String matchers accept `string`/`[]byte`/`Stringer`. The `args...` forms run `fmt.Sprintf`.
+String matchers accept `string`/`[]byte`/`fmt.Stringer`/`json.RawMessage`. The `args...` forms run `fmt.Sprintf`.
 
 - `ContainSubstring(substr, args...)` — actual contains the substring.
 - `HavePrefix(prefix, args...)` — actual starts with the string.
