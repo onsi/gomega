@@ -7,6 +7,7 @@
 - `Eventually` passes a callback that takes a `context.Context` a context derived from the assertion's own, with `Eventually`'s timeout as its deadline, so a callback blocked on its context returns at the timeout and the failure reports `Timed out` at the right time instead of running on until the parent context ends.  The derived context keeps the parent's values and is shared by every poll; a parent that is cancelled or has an earlier deadline is still reported as `Context was cancelled (cause: ...)`.  A callback whose context parameter is a narrower interface than the derived context, such as Ginkgo's `SpecContext`, still receives the parent.  `Consistently` is unchanged.  This is a behaviour change: the context is now cancelled when `Eventually` returns, so a callback that hands it to a goroutine meant to outlive the assertion must use a context of its own, and a final poll still in flight at the timeout is now cancelled rather than allowed to finish.  Thanks @pohly for the report! (#716)
 
 ### Maintenance
+- Enforce gofmt in CI, and format the two files that had drifted (#593)
 
 ## 1.46.0
 
