@@ -58,7 +58,7 @@ Actual must be a filepath `string`.
 
 ## Working with Strings, JSON and YAML
 
-String matchers accept `string`/`[]byte`/`Stringer`. The `args...` forms run `fmt.Sprintf`.
+String matchers accept `string`/`[]byte`/`fmt.Stringer`/`json.RawMessage`. The `args...` forms run `fmt.Sprintf`.
 
 - `ContainSubstring(substr, args...)` — actual contains the substring.
 - `HavePrefix(prefix, args...)` — actual starts with the string.

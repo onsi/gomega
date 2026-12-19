@@ -495,7 +495,7 @@ It("fetches the correct count", func(ctx SpecContext) {
 
 now the `ctx` `SpecContext` is used both by `Eventually` and `client.FetchCount` and the `"/users"` argument is passed in after the `ctx` argument.
 
-The context that `Eventually` injects is not quite the one you provided: it is derived from it, so it carries the same values (and is cancelled when yours is), but it also ends when `Eventually`'s timeout elapses.  A function that blocks on its context is therefore released at the timeout and `Eventually` fails right then with `Timed out`, instead of waiting for the function to return on its own.  If your context has an earlier deadline, that deadline is the one that applies.  `Eventually` hands the function one context for the whole assertion, not a new one per poll, ends it at the timeout - cutting short any poll still in flight then - and cancels it once the assertion returns, so a function that passes its context to a goroutine that is meant to outlive the assertion should use its own context for that goroutine instead.  If the function's context parameter is an interface that the derived context does not satisfy, such as Ginkgo's `SpecContext`, the function receives the context you provided, unchanged.
+The context that `Eventually` injects is not quite the one you provided: it is derived from it, so it carries the same values (and is cancelled when yours is), but it also ends when `Eventually`'s timeout elapses.  (This applies whenever `Eventually` has a timeout: if you provide a context but no explicit timeout, `Eventually` applies none, as described [above](#category-2-making-eventually-assertions-on-functions), and the function receives your context unchanged unless you opt in with `EnforceDefaultTimeoutsWhenUsingContexts()`.)  A function that blocks on its context is therefore released at the timeout and `Eventually` fails right then with `Timed out`, instead of waiting for the function to return on its own.  If your context has an earlier deadline, that deadline is the one that applies.  `Eventually` hands the function one context for the whole assertion, not a new one per poll, ends it at the timeout - cutting short any poll still in flight then - and cancels it once the assertion returns, so a function that passes its context to a goroutine that is meant to outlive the assertion should use its own context for that goroutine instead.  If the function's context parameter is an interface that the derived context does not satisfy, such as Ginkgo's `SpecContext`, the function receives the context you provided, unchanged.
 
 The use of a context also allows you to specify a single timeout across a collection of `Eventually` assertions:
 
@@ -511,7 +511,7 @@ It("adds a few books and checks the count", func(ctx SpecContext) {
 }, SpecTimeout(time.Second * 5))
 ```
 
-In addition, Ginkgo's `SpecContext` allows Gomega to tell Ginkgo about the status of a currently running `Eventually` whenever a Progress Report is generated.  So, if a spec times out while running an `Eventually` Ginkgo will not only show you which `Eventually` was running when the timeout occurred, but will also include the failure the `Eventually` was hitting when the timeout occurred.  The same goes for any Progress Report: run Ginkgo with `--poll-progress-after=30s` (or decorate a spec with `PollProgressAfter`) and a spec that is still waiting on an `Eventually` after that long prints a report showing the `Eventually` and its latest failure, which is the easiest way to see what a slow CI run is stuck on.
+In addition, Ginkgo's `SpecContext` allows Gomega to tell Ginkgo about the status of a currently running `Eventually` whenever a Progress Report is generated.  So, if a spec times out while running an `Eventually` Ginkgo will not only show you which `Eventually` was running when the timeout occurred, but will also include the failure the `Eventually` was hitting when the timeout occurred.  The same goes for any Progress Report: run Ginkgo with `--poll-progress-after=30s` (or decorate a spec with `PollProgressAfter`) and a spec that is still waiting on an `Eventually` that was given the spec's `SpecContext` after that long prints a report showing the `Eventually` and its latest failure, which is the easiest way to see what a slow CI run is stuck on.
 
 #### Category 3: Making assertions _in_ the function passed into `Eventually`
 
@@ -3113,6 +3113,8 @@ Expect(actual).To(MatchFields(IgnoreUnexportedExtras, Fields{
 This is useful because gstruct uses the `reflect` package to access the fields of a struct, and it will not be able to access unexported fields. 
 This is a compromise between using MatchAllFields and MatchFields with IgnoreExtras, as it allows you to ignore unexported fields without having to specify them in the matcher.
 
+If you prefer to list the unexported fields you want to ignore, you can use `gstruct.Ignore()` instead, the matcher will make sure to not use reflect on those fields.
+
 If what you want is "equal, except for these fields", you may not need `gstruct` at all.  `BeComparableTo` with `cmpopts` compares the whole struct and shows a diff, and can ignore fields or compare times approximately:
 
 ```go
@@ -3130,7 +3132,6 @@ Expect(actual).To(SatisfyAll(
     HaveField("Count", BeNumerically(">", 1)),
 ))
 ```
-If you prefer to list the unexported fields you want to ignore, you can use `gstruct.Ignore()` instead, the matcher will make sure to not use reflect on those fields.
 
 
 #### Ignore missing fields

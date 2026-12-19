@@ -62,7 +62,7 @@ Eventually(func(g Gomega) (Widget, error) {
 }).Should(Equal(expectedWidget))
 ```
 
-**Gotcha:** inside the callback you **must** use the passed-in `g`, not the global `Expect`. Global assertions aren't intercepted by `Eventually` and will fail the test on the first miss instead of being retried.
+**Gotcha:** inside the callback you **must** use the passed-in `g`, not the global `Expect`. Global assertions aren't intercepted by `Eventually` and will fail the test on the first miss instead of being retried. The same goes for `Successfully(...)` from `gomega/success`; to unwrap a `(value, error)` here use `foo := SuccessfullyFetch(Bar(42)).In(g)`, which fails through `g` so `Eventually` retries.
 
 ## Configuring timeout & polling
 
@@ -103,7 +103,7 @@ It("fetches the count", func(ctx SpecContext) {
 }, SpecTimeout(time.Second))
 ```
 
-The polled function runs **synchronously** — `Eventually` cannot kill a slow function, so thread the context *into* it (e.g. `client.FetchCount(ctx, ...)`) to make it interruptible. A context injected into the function by `Eventually` (`func(ctx context.Context)`) also ends at `Eventually`'s timeout, so blocking on it is released then, and it is cancelled when the assertion returns; `Consistently` passes the context unchanged and never cuts a poll short. With `SpecContext`, Ginkgo's Progress Reports also surface which `Eventually` was running and its latest failure on timeout.
+The polled function runs **synchronously** — `Eventually` cannot kill a slow function, so thread the context *into* it (e.g. `client.FetchCount(ctx, ...)`) to make it interruptible. A `func(ctx context.Context)` callback gets a context *derived* from yours that also ends at `Eventually`'s timeout (when it has one — a context with no explicit timeout means none), so blocking on it is released then; it is cancelled when the assertion returns, so don't hand it to a goroutine that must outlive the assertion. A narrower parameter type such as `SpecContext` gets yours unchanged, and `Consistently` never imposes a deadline. With `SpecContext`, Ginkgo's Progress Reports also surface which `Eventually` was running and its latest failure, on timeout or after `--poll-progress-after`.
 
 ## Bailing out early: StopTrying / TryAgainAfter
 

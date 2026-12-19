@@ -36,7 +36,9 @@ AfterSuite(func() {
 ```
 
 - `gexec.BuildWithEnvironment(packagePath, env []string, ...args)` — set env vars for the build (e.g. `GOOS`/`GOARCH` for cross-compilation).
-- `gexec.BuildIn(gopath, packagePath, ...args)` — build with a custom `GOPATH` (e.g. against vendored deps).
+- `gexec.BuildIn(gopath, packagePath, ...args)` — sets `GOPATH` for the build. With modules this only moves the module cache; it does not change which package is built.
+
+`Build` runs `go build` from the current directory, so `packagePath` is resolved from the current module (an import path or `./cmd/x`). To build a package in another module, pass `go build`'s `-C` flag: `gexec.Build("./cmd/tardis", "-C", "/path/to/othermod")`.
 
 **Always `defer`/`AfterSuite` `gexec.CleanupBuildArtifacts()`.** It deletes the temp binaries; skipping it leaks files into your temp dir across runs.
 
