@@ -3934,6 +3934,25 @@ solid exemption from his rule, not least `runtime.Stack` includes the `goids`
 for
 some reason.
 
+### Leaked File Descriptors
+
+`gleak` finds leaked goroutines, but not leaked file descriptors.  For those, there is the separate package [fdooze](https://github.com/thediveo/fdooze) by [@thediveo](https://github.com/thediveo).  It works in the same style as `gleak`, but it is Linux-only and is maintained outside of Gomega.
+
+You take a snapshot of the good file descriptors, and then check that nothing leaked beyond it:
+
+```go
+import . "github.com/thediveo/fdooze"
+
+BeforeEach(func() {
+    goodfds := Filedescriptors()
+    DeferCleanup(func() {
+        Expect(Filedescriptors()).NotTo(HaveLeakedFds(goodfds))
+    })
+})
+```
+
+See the fdooze README for details, including how to check processes launched with `gexec`.
+
 ### Credits
 
 The _Leakiee the gopher_ mascot clearly has been inspired by the Go gopher art
