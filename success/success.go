@@ -1,7 +1,8 @@
 /*
-Package success provides Successfully, which unwraps the (value, error) pair a Go function returns and fails the test if the error is non-nil.
+Package success provides Successfully and SuccessfullyFetch(...).In(g), which unwrap the (value, error) pair a Go function returns and fail the test if the error is non-nil.
 
 	foo := Successfully(Bar(42))
+	foo := SuccessfullyFetch(Bar(42)).In(g)
 
 It is opt-in and meant to be dot-imported alongside Gomega:
 
@@ -18,7 +19,14 @@ A failure is reported through the global Gomega - the one configured with Regist
 
 # Eventually
 
-Inside the callback of Eventually(func(g Gomega) { ... }) a failure from Successfully fails the spec instead of making Eventually try again, because Successfully uses the global Gomega and Go methods cannot have type parameters.   There, use g.Expect(err).NotTo(HaveOccurred()).
+Successfully uses the global Gomega, so inside Eventually(func(g Gomega) { ... }) a failure from it fails the spec instead of making Eventually try again.  Use SuccessfullyFetch(...).In(g) there:
+
+	Eventually(func(g Gomega) {
+		foo := SuccessfullyFetch(Bar(42)).In(g)
+		g.Expect(foo.Name).To(Equal("bar"))
+	}).Should(Succeed())
+
+A failure goes through g, which stops the callback and makes Eventually try again until the error clears or it times out.
 
 # Other arities
 
@@ -42,4 +50,29 @@ func Successfully[R any](v R, err error) R {
 		return zero
 	}
 	return v
+}
+
+// SuccessfullyFetched holds the (value, error) pair SuccessfullyFetch was given, until In says which Gomega reports the error.
+type SuccessfullyFetched[R any] struct {
+	v   R
+	err error
+}
+
+// SuccessfullyFetch captures the (value, error) pair a function returns, to be unwrapped through a Gomega by In:
+//
+//	foo := SuccessfullyFetch(Bar(42)).In(g)
+func SuccessfullyFetch[R any](v R, err error) SuccessfullyFetched[R] {
+	return SuccessfullyFetched[R]{v: v, err: err}
+}
+
+// In returns the value if the error is nil.  Otherwise it fails through g, at the line that called In, and returns the
+// zero value of R once g's fail handler returns.  Pass the g that Eventually(func(g Gomega) { ... }) hands its callback
+// and the failure makes Eventually try again.
+func (r SuccessfullyFetched[R]) In(g Gomega) R {
+	if r.err != nil {
+		g.Expect(r.err).WithOffset(1).NotTo(HaveOccurred())
+		var zero R
+		return zero
+	}
+	return r.v
 }

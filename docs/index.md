@@ -984,7 +984,16 @@ foo := Successfully(Bar(42))
 
 It lives in its own package so you can dot-import it only where you want it, and it never collides with a `Successfully` of your own when you dot-import Gomega.  The failure is attributed to the line that called `Successfully`.  If your fail handler returns rather than panicking (Ginkgo's panics) `Successfully` returns the zero value.
 
-> Don't use `Successfully` inside the function you pass to `Eventually(func(g Gomega) {...})`.  It fails through the global Gomega, so a failure there fails the spec instead of making `Eventually` try again, and Go has no generic methods to hang a `Successfully` on `g`.  Use `g.Expect(err).NotTo(HaveOccurred())` there.
+Inside the function you pass to `Eventually(func(g Gomega) {...})`, use `SuccessfullyFetch(...).In(g)` instead.  `Successfully` fails through the global Gomega, so a failure there fails the spec instead of making `Eventually` try again; `In` fails through the `g` that `Eventually` hands you, so it retries:
+
+```go
+Eventually(func(g Gomega) {
+    foo := SuccessfullyFetch(Bar(42)).In(g)
+    g.Expect(foo.Name).To(Equal("bar"))
+}).Should(Succeed())
+```
+
+`In` returns the value if the error is nil, and otherwise fails through `g` at the line that called `In`.  It is spelled `SuccessfullyFetch(...).In(g)` because Go can spread a multi-value call such as `Bar(42)` only as the sole arguments of another call, so `Successfully(g, Bar(42))` does not compile.
 
 There is deliberately only the two-value form.  If you want one for three values, it's three lines:
 
