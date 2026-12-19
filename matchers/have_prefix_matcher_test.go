@@ -31,6 +31,7 @@ var _ = Describe("HavePrefixMatcher", func() {
 			success, err := (&HavePrefixMatcher{Prefix: "2"}).Match(2)
 			Expect(success).Should(BeFalse())
 			Expect(err).Should(HaveOccurred())
+			Expect(err.Error()).Should(ContainSubstring("HavePrefix matcher requires a string, []byte, fmt.Stringer or json.RawMessage."))
 		})
 	})
 

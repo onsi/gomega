@@ -31,6 +31,7 @@ var _ = Describe("MatchRegexp", func() {
 			success, err := (&MatchRegexpMatcher{Regexp: `\d`}).Match(2)
 			Expect(success).Should(BeFalse())
 			Expect(err).Should(HaveOccurred())
+			Expect(err.Error()).Should(ContainSubstring("RegExp matcher requires a string, []byte, fmt.Stringer or json.RawMessage."))
 		})
 	})
 

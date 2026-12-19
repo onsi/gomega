@@ -31,6 +31,7 @@ var _ = Describe("ContainSubstringMatcher", func() {
 			success, err := (&ContainSubstringMatcher{Substr: "2"}).Match(2)
 			Expect(success).Should(BeFalse())
 			Expect(err).Should(HaveOccurred())
+			Expect(err.Error()).Should(ContainSubstring("ContainSubstring matcher requires a string, []byte, fmt.Stringer or json.RawMessage."))
 		})
 	})
 })

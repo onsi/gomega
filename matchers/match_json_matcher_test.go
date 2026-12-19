@@ -165,12 +165,12 @@ var _ = Describe("MatchJSONMatcher", func() {
 			success, err := (&MatchJSONMatcher{JSONToMatch: 2}).Match("{}")
 			Expect(success).Should(BeFalse())
 			Expect(err).Should(HaveOccurred())
-			Expect(err.Error()).Should(ContainSubstring("MatchJSONMatcher matcher requires a string, stringer, or []byte.  Got expected:\n    <int>: 2"))
+			Expect(err.Error()).Should(ContainSubstring("MatchJSONMatcher matcher requires a string, []byte, fmt.Stringer or json.RawMessage.  Got expected:\n    <int>: 2"))
 
 			success, err = (&MatchJSONMatcher{JSONToMatch: nil}).Match("{}")
 			Expect(success).Should(BeFalse())
 			Expect(err).Should(HaveOccurred())
-			Expect(err.Error()).Should(ContainSubstring("MatchJSONMatcher matcher requires a string, stringer, or []byte.  Got expected:\n    <nil>: nil"))
+			Expect(err.Error()).Should(ContainSubstring("MatchJSONMatcher matcher requires a string, []byte, fmt.Stringer or json.RawMessage.  Got expected:\n    <nil>: nil"))
 		})
 	})
 
@@ -179,12 +179,12 @@ var _ = Describe("MatchJSONMatcher", func() {
 			success, err := (&MatchJSONMatcher{JSONToMatch: "{}"}).Match(2)
 			Expect(success).Should(BeFalse())
 			Expect(err).Should(HaveOccurred())
-			Expect(err.Error()).Should(ContainSubstring("MatchJSONMatcher matcher requires a string, stringer, or []byte.  Got actual:\n    <int>: 2"))
+			Expect(err.Error()).Should(ContainSubstring("MatchJSONMatcher matcher requires a string, []byte, fmt.Stringer or json.RawMessage.  Got actual:\n    <int>: 2"))
 
 			success, err = (&MatchJSONMatcher{JSONToMatch: "{}"}).Match(nil)
 			Expect(success).Should(BeFalse())
 			Expect(err).Should(HaveOccurred())
-			Expect(err.Error()).Should(ContainSubstring("MatchJSONMatcher matcher requires a string, stringer, or []byte.  Got actual:\n    <nil>: nil"))
+			Expect(err.Error()).Should(ContainSubstring("MatchJSONMatcher matcher requires a string, []byte, fmt.Stringer or json.RawMessage.  Got actual:\n    <nil>: nil"))
 		})
 	})
 

@@ -31,6 +31,7 @@ var _ = Describe("HaveSuffixMatcher", func() {
 			success, err := (&HaveSuffixMatcher{Suffix: "2"}).Match(2)
 			Expect(success).Should(BeFalse())
 			Expect(err).Should(HaveOccurred())
+			Expect(err.Error()).Should(ContainSubstring("HaveSuffix matcher requires a string, []byte, fmt.Stringer or json.RawMessage."))
 		})
 	})
 
