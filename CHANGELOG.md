@@ -3,6 +3,7 @@
 ### Features
 
 ### Fixes
+- `HaveHTTPStatus`, `HaveHTTPBody`, `HaveHTTPHeaderWithValue`, `gbytes.Say`, `gexec.Exit` and the `gleak` goroutine matchers (`IgnoringTopFunction`, `IgnoringInBacktrace`, `IgnoringGoroutines`, `IgnoringCreator`) return their usual wrong-type error instead of panicking when ACTUAL is a typed nil, such as the `*http.Response` of a failed request.  Thanks @Mohanad49! (#952, #953)
 
 ### Maintenance
 

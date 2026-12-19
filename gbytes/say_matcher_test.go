@@ -34,6 +34,64 @@ var _ = Describe("SayMatcher", func() {
 		})
 	})
 
+	When("actual is a nil *gbytes.Buffer", func() {
+		var nilBuffer *Buffer
+
+		It("should error", func() {
+			failures := InterceptGomegaFailures(func() {
+				Expect(nilBuffer).Should(Say("foo"))
+			})
+			Expect(failures).To(HaveLen(1))
+			Expect(failures[0]).To(Equal("Say must be passed a *gbytes.Buffer or BufferProvider.  Got:\n    <*gbytes.Buffer | 0x0>: nil"))
+		})
+
+		It("should error with a negated matcher", func() {
+			failures := InterceptGomegaFailures(func() {
+				Expect(nilBuffer).ShouldNot(Say("foo"))
+			})
+			Expect(failures).To(HaveLen(1))
+			Expect(failures[0]).To(ContainSubstring("Say must be passed a *gbytes.Buffer or BufferProvider."))
+		})
+
+		It("should error from an Eventually, rather than panic, when it is not polling a function", func() {
+			failures := InterceptGomegaFailures(func() {
+				Eventually(nilBuffer).WithTimeout(50 * time.Millisecond).Should(Say("foo"))
+			})
+			Expect(failures).To(HaveLen(1))
+			Expect(failures[0]).To(ContainSubstring("Say must be passed a *gbytes.Buffer or BufferProvider."))
+		})
+
+		It("should keep polling a function until it returns a buffer", func() {
+			polls := 0
+			Eventually(func() *Buffer {
+				polls++
+				if polls < 3 {
+					return nil
+				}
+				return buffer
+			}).Should(Say("abc"))
+			Expect(polls).To(Equal(3))
+		})
+	})
+
+	When("actual is a BufferProvider that provides a nil buffer", func() {
+		It("should error", func() {
+			failures := InterceptGomegaFailures(func() {
+				Expect(&speaker{}).Should(Say("foo"))
+			})
+			Expect(failures).To(HaveLen(1))
+			Expect(failures[0]).To(ContainSubstring("Say must be passed a *gbytes.Buffer or BufferProvider."))
+		})
+
+		It("should error from an Eventually, rather than panic", func() {
+			failures := InterceptGomegaFailures(func() {
+				Eventually(&speaker{}).WithTimeout(50 * time.Millisecond).Should(Say("foo"))
+			})
+			Expect(failures).To(HaveLen(1))
+			Expect(failures[0]).To(ContainSubstring("Say must be passed a *gbytes.Buffer or BufferProvider."))
+		})
+	})
+
 	When("a match is found", func() {
 		It("should succeed", func() {
 			Expect(buffer).Should(Say("abc"))

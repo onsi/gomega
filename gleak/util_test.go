@@ -3,6 +3,7 @@ package gleak
 import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
 )
 
 var _ = Describe("utilities", func() {
@@ -18,6 +19,22 @@ var _ = Describe("utilities", func() {
 			Expect(func() { _, _ = G("foobar", "foo") }).NotTo(Panic())
 			Expect(G("foobar", "foo")).Error().To(MatchError("foo matcher expects a Goroutine or *Goroutine.  Got:\n    <string>: foobar"))
 		})
+
+		It("returns an error for a nil *Goroutine", func() {
+			var nilGoroutine *Goroutine
+			Expect(G(nilGoroutine, "foo")).Error().To(MatchError("foo matcher expects a Goroutine or *Goroutine.  Got:\n    <*goroutine.Goroutine | 0x0>: nil"))
+		})
+
+		DescribeTable("the goroutine matchers return an error for a nil *Goroutine",
+			func(m types.GomegaMatcher, name string) {
+				var nilGoroutine *Goroutine
+				Expect(m.Match(nilGoroutine)).Error().To(MatchError(name + " matcher expects a Goroutine or *Goroutine.  Got:\n    <*goroutine.Goroutine | 0x0>: nil"))
+			},
+			Entry("IgnoringTopFunction", IgnoringTopFunction("foo.bar"), "IgnoringTopFunction"),
+			Entry("IgnoringInBacktrace", IgnoringInBacktrace("foo.bar"), "IgnoringInBacktrace"),
+			Entry("IgnoringGoroutines", IgnoringGoroutines(nil), "IgnoringGoroutines"),
+			Entry("IgnoringCreator", IgnoringCreator("foo.bar"), "IgnoringCreator"),
+		)
 
 		It("returns a goroutine", func() {
 			actual := Goroutine{ID: 42}

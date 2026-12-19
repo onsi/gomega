@@ -67,6 +67,15 @@ var _ = Describe("Session", func() {
 				Eventually(session).Should(Say("We've done the impossible, and that makes us mighty"))
 				Eventually(session).Should(Exit())
 			})
+
+			It("should provide a nil buffer, so Say errors rather than panics, when the session is nil", func() {
+				var nilSession *Session
+				failures := InterceptGomegaFailures(func() {
+					Expect(nilSession).Should(Say("foo"))
+				})
+				Expect(failures).To(HaveLen(1))
+				Expect(failures[0]).To(ContainSubstring("Say must be passed a *gbytes.Buffer or BufferProvider."))
+			})
 		})
 
 		Describe("providing the exit code", func() {
