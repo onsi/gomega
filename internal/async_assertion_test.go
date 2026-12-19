@@ -45,6 +45,15 @@ func QuickMatcherWithOracle(matchFunc func(actual any) (bool, error), oracleFunc
 	return quickMatcher{matchFunc, oracleFunc}
 }
 
+type narrowerContext interface {
+	context.Context
+	Narrow()
+}
+
+type narrowContext struct{ context.Context }
+
+func (narrowContext) Narrow() {}
+
 type FakeGinkgoSpecContext struct {
 	Attached  func() string
 	Cancelled bool
@@ -327,6 +336,141 @@ var _ = Describe("Asynchronous Assertions", func() {
 				})
 			})
 
+			Describe("the context handed to a callback that takes a context.Context", func() {
+				var parent context.Context
+				var cancelParent context.CancelCauseFunc
+				var started time.Time
+
+				BeforeEach(func() {
+					var base context.Context
+					base, cancelParent = context.WithCancelCause(context.Background())
+					var cancelTimeout context.CancelFunc
+					parent, cancelTimeout = context.WithTimeout(base, 2*time.Second)
+					DeferCleanup(func() {
+						cancelTimeout()
+						cancelParent(nil)
+					})
+					started = time.Now()
+				})
+
+				It("ends when the assertion times out, so a callback blocked on it returns at the timeout", func() {
+					var cause error
+					ig.G.Eventually(parent, func(ctx context.Context) bool {
+						<-ctx.Done()
+						cause = context.Cause(ctx)
+						return false
+					}).WithTimeout(200 * time.Millisecond).Should(BeTrue())
+					Ω(time.Since(started)).Should(BeNumerically("<", time.Second))
+					Ω(ig.FailureMessage).Should(MatchRegexp(`^Timed out after 0\.\d+s`))
+					Ω(ig.FailureMessage).ShouldNot(ContainSubstring("Context was cancelled"))
+					Ω(cause).Should(MatchError("Eventually timed out after 200ms"))
+					Ω(parent.Err()).Should(BeNil())
+				})
+
+				It("also ends at the timeout when the callback takes a Gomega and returns nothing", func() {
+					ig.G.Eventually(parent, func(g Gomega, ctx context.Context) {
+						<-ctx.Done()
+						g.Expect(false).To(BeTrue())
+					}).WithTimeout(200 * time.Millisecond).Should(Succeed())
+					Ω(time.Since(started)).Should(BeNumerically("<", time.Second))
+					Ω(ig.FailureMessage).Should(MatchRegexp(`^Timed out after 0\.\d+s`))
+				})
+
+				It("honours the parent's deadline when it is earlier than the assertion's timeout", func() {
+					early, cancel := context.WithTimeout(parent, 200*time.Millisecond)
+					defer cancel()
+					earlyDeadline, _ := early.Deadline()
+					var calleeCtx context.Context
+					var calleeDeadline time.Time
+					ig.G.Eventually(early, func(ctx context.Context) bool {
+						calleeCtx = ctx
+						calleeDeadline, _ = ctx.Deadline()
+						<-ctx.Done()
+						return false
+					}).WithTimeout(2 * time.Second).Should(BeTrue())
+					Ω(time.Since(started)).Should(BeNumerically("<", time.Second))
+					Ω(calleeDeadline).Should(BeTemporally("==", earlyDeadline))
+					Ω(calleeCtx == early).Should(BeFalse())
+					Ω(ig.FailureMessage).Should(MatchRegexp(`^Context was cancelled \(cause: context deadline exceeded\) after 0\.\d+s`))
+				})
+
+				It("reports the parent's cause when the parent is cancelled, not the assertion's timeout", func() {
+					var calleeCtx context.Context
+					time.AfterFunc(50*time.Millisecond, func() { cancelParent(errors.New("kaboom")) })
+					ig.G.Eventually(parent, func(ctx context.Context) bool {
+						calleeCtx = ctx
+						<-ctx.Done()
+						return false
+					}).WithTimeout(2 * time.Second).Should(BeTrue())
+					Ω(time.Since(started)).Should(BeNumerically("<", time.Second))
+					Ω(calleeCtx == parent).Should(BeFalse())
+					Ω(context.Cause(calleeCtx)).Should(MatchError("kaboom"))
+					Ω(ig.FailureMessage).Should(MatchRegexp(`^Context was cancelled \(cause: kaboom\) after 0\.\d+s`))
+				})
+
+				It("carries the assertion's deadline and the parent's values", func() {
+					fakeSpecContext := &FakeGinkgoSpecContext{}
+					withValues := context.WithValue(context.WithValue(parent, "GINKGO_SPEC_CONTEXT", fakeSpecContext), "key", "value")
+					var value, specContext any
+					var deadline time.Time
+					var hasDeadline bool
+					ig.G.Eventually(withValues, func(ctx context.Context) bool {
+						value, specContext = ctx.Value("key"), ctx.Value("GINKGO_SPEC_CONTEXT")
+						deadline, hasDeadline = ctx.Deadline()
+						return true
+					}).WithTimeout(500 * time.Millisecond).Should(BeTrue())
+					Ω(value).Should(Equal("value"))
+					Ω(specContext).Should(BeIdenticalTo(fakeSpecContext))
+					Ω(hasDeadline).Should(BeTrue())
+					Ω(deadline).Should(BeTemporally("<", started.Add(time.Second)))
+				})
+
+				It("derives the context once, so every poll receives the same one, and cancels it when the assertion returns", func() {
+					var seen []context.Context
+					ig.G.Eventually(parent, func(ctx context.Context) bool {
+						seen = append(seen, ctx)
+						return len(seen) >= 3
+					}).WithTimeout(time.Second).WithPolling(5 * time.Millisecond).Should(BeTrue())
+					Ω(len(seen)).Should(BeNumerically(">=", 3))
+					for _, ctx := range seen {
+						Ω(ctx == seen[0]).Should(BeTrue())
+					}
+					Ω(seen[0] == parent).Should(BeFalse())
+					Ω(seen[0].Err()).Should(HaveOccurred())
+					Ω(parent.Err()).Should(BeNil())
+				})
+
+				Context("when the callback's context parameter is an interface narrower than the derived context", func() {
+					It("passes the parent when the parameter is a user interface that embeds context.Context", func() {
+						narrow := narrowContext{parent}
+						var received narrowerContext
+						ig.G.Eventually(narrow, func(ctx narrowerContext) bool {
+							received = ctx
+							return true
+						}).WithTimeout(200 * time.Millisecond).Should(BeTrue())
+						Ω(ig.FailureMessage).Should(BeZero())
+						Ω(received == narrowerContext(narrow)).Should(BeTrue())
+					})
+
+					It("passes the parent when the parameter is Ginkgo's SpecContext", func(ctx SpecContext) {
+						var received SpecContext
+						ig.G.Eventually(ctx, func(c SpecContext) bool {
+							received = c
+							return true
+						}).WithTimeout(200 * time.Millisecond).Should(BeTrue())
+						Ω(ig.FailureMessage).Should(BeZero())
+						Ω(received == ctx).Should(BeTrue())
+					})
+
+					It("applies no deadline of its own, so the assertion still times out at its own timeout", func() {
+						ig.G.Eventually(narrowContext{parent}, func(ctx narrowerContext) bool {
+							return false
+						}).WithTimeout(50 * time.Millisecond).Should(BeTrue())
+						Ω(ig.FailureMessage).Should(MatchRegexp(`^Timed out after 0\.\d+s`))
+					})
+				})
+			})
+
 			Describe("the interaction between the context and the timeout", func() {
 				It("only relies on context cancellation when no explicit timeout is specified", func() {
 					ig.G.SetDefaultEventuallyTimeout(time.Millisecond * 10)
@@ -518,6 +662,48 @@ var _ = Describe("Asynchronous Assertions", func() {
 					}, time.Hour).WithContext(ctx).Should(SpecMatch())
 					Ω(ig.FailureMessage).Should(ContainSubstring("Context was cancelled after"))
 					Ω(ig.FailureMessage).Should(ContainSubstring("There is no failure as the matcher passed to Consistently has not yet failed"))
+				})
+			})
+
+			Describe("a callback that takes a context.Context", func() {
+				var parent context.Context
+
+				BeforeEach(func() {
+					var cancel context.CancelFunc
+					parent, cancel = context.WithTimeout(context.Background(), 2*time.Second)
+					DeferCleanup(cancel)
+				})
+
+				It("receives the parent context unchanged, without a deadline of its own", func() {
+					var received context.Context
+					ig.G.Consistently(parent, func(ctx context.Context) bool {
+						received = ctx
+						return true
+					}).WithTimeout(50 * time.Millisecond).WithPolling(10 * time.Millisecond).Should(BeTrue())
+					Ω(ig.FailureMessage).Should(BeZero())
+					Ω(received == parent).Should(BeTrue())
+				})
+
+				It("passes when a poll is still in flight as the duration ends and returns without error", func() {
+					started := time.Now()
+					ig.G.Consistently(parent, func(ctx context.Context) error {
+						select {
+						case <-ctx.Done():
+							return ctx.Err()
+						case <-time.After(150 * time.Millisecond):
+							return nil
+						}
+					}).WithTimeout(100 * time.Millisecond).WithPolling(50 * time.Millisecond).Should(Succeed())
+					Ω(ig.FailureMessage).Should(BeZero())
+					Ω(time.Since(started)).Should(BeNumerically(">=", 150*time.Millisecond))
+				})
+
+				It("still fails with Failed when a poll fails after the duration ends and the callback does not take the context", func() {
+					ig.G.Consistently(parent, func() bool {
+						time.Sleep(150 * time.Millisecond)
+						return false
+					}).WithTimeout(100 * time.Millisecond).WithPolling(50 * time.Millisecond).Should(BeTrue())
+					Ω(ig.FailureMessage).Should(MatchRegexp(`^Failed after 0\.\d+s`))
 				})
 			})
 

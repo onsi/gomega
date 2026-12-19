@@ -103,7 +103,7 @@ It("fetches the count", func(ctx SpecContext) {
 }, SpecTimeout(time.Second))
 ```
 
-The polled function runs **synchronously** — `Eventually` cannot kill a slow function, so thread the context *into* it (e.g. `client.FetchCount(ctx, ...)`) to make it interruptible. With `SpecContext`, Ginkgo's Progress Reports also surface which `Eventually` was running and its latest failure on timeout.
+The polled function runs **synchronously** — `Eventually` cannot kill a slow function, so thread the context *into* it (e.g. `client.FetchCount(ctx, ...)`) to make it interruptible. A context injected into the function by `Eventually` (`func(ctx context.Context)`) also ends at `Eventually`'s timeout, so blocking on it is released then, and it is cancelled when the assertion returns; `Consistently` passes the context unchanged and never cuts a poll short. With `SpecContext`, Ginkgo's Progress Reports also surface which `Eventually` was running and its latest failure on timeout.
 
 ## Bailing out early: StopTrying / TryAgainAfter
 

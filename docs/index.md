@@ -408,7 +408,7 @@ Eventually(FetchFullName).WithArguments(1138).Should(Equal("Wookie"))
 
 `WithArguments()` supports multiple arguments as well as variadic arguments.
 
-It is important to note that the function passed into Eventually is invoked **synchronously** when polled.  `Eventually` does not (in fact, it cannot) kill the function if it takes longer to return than `Eventually`'s configured timeout.  This is where using a `context.Context` can be helpful.  Here is an example that leverages Gingko's support for interruptible nodes and spec timeouts:
+It is important to note that the function passed into Eventually is invoked **synchronously** when polled.  `Eventually` does not (in fact, it cannot) kill the function if it takes longer to return than `Eventually`'s configured timeout.  This is where using a `context.Context` can be helpful: a function that watches its context can be told to stop.  Here is an example that leverages Gingko's support for interruptible nodes and spec timeouts:
 
 ```go
 It("fetches the correct count", func(ctx SpecContext) {
@@ -430,6 +430,8 @@ It("fetches the correct count", func(ctx SpecContext) {
 ```
 
 now the `ctx` `SpecContext` is used both by `Eventually` and `client.FetchCount` and the `"/users"` argument is passed in after the `ctx` argument.
+
+The context that `Eventually` injects is not quite the one you provided: it is derived from it, so it carries the same values (and is cancelled when yours is), but it also ends when `Eventually`'s timeout elapses.  A function that blocks on its context is therefore released at the timeout and `Eventually` fails right then with `Timed out`, instead of waiting for the function to return on its own.  If your context has an earlier deadline, that deadline is the one that applies.  `Eventually` hands the function one context for the whole assertion, not a new one per poll, ends it at the timeout - cutting short any poll still in flight then - and cancels it once the assertion returns, so a function that passes its context to a goroutine that is meant to outlive the assertion should use its own context for that goroutine instead.  If the function's context parameter is an interface that the derived context does not satisfy, such as Ginkgo's `SpecContext`, the function receives the context you provided, unchanged.
 
 The use of a context also allows you to specify a single timeout across a collection of `Eventually` assertions:
 
@@ -530,6 +532,8 @@ To assert that nothing gets sent to a channel.
 As with `Eventually`, you can also pass `Consistently` a function.  In fact, `Consistently` works with the three categories of `ACTUAL` value outlined for `Eventually` in the section above.
 
 If `Consistently` is passed a `context.Context` it will exit if the context is cancelled - however it will always register the cancellation of the context as a failure.  That is, the context is not used to control the duration of `Consistently` - that is always done by the `DURATION` parameter; instead, the context is used to allow `Consistently` to bail out early if it's time for the spec to finish up (e.g. a timeout has elapsed, or the user has sent an interrupt signal).
+
+A function that takes a `context.Context` and has one injected by `Consistently` receives the context you provided, unchanged.  Unlike `Eventually`, `Consistently` puts no deadline on it, so a poll still running when the `DURATION` elapses is allowed to finish rather than being cancelled.
 
 When no explicit duration is provided, `Consistently` will use the default duration.  Unlike `Eventually`, this behavior holds whether or not a context is provided.
 
