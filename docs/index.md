@@ -447,7 +447,7 @@ It("adds a few books and checks the count", func(ctx SpecContext) {
 }, SpecTimeout(time.Second * 5))
 ```
 
-In addition, Gingko's `SpecContext` allows Gomega to tell Ginkgo about the status of a currently running `Eventually` whenever a Progress Report is generated.  So, if a spec times out while running an `Eventually` Ginkgo will not only show you which `Eventually` was running when the timeout occurred, but will also include the failure the `Eventually` was hitting when the timeout occurred.
+In addition, Ginkgo's `SpecContext` allows Gomega to tell Ginkgo about the status of a currently running `Eventually` whenever a Progress Report is generated.  So, if a spec times out while running an `Eventually` Ginkgo will not only show you which `Eventually` was running when the timeout occurred, but will also include the failure the `Eventually` was hitting when the timeout occurred.  The same goes for any Progress Report: run Ginkgo with `--poll-progress-after=30s` (or decorate a spec with `PollProgressAfter`) and a spec that is still waiting on an `Eventually` after that long prints a report showing the `Eventually` and its latest failure, which is the easiest way to see what a slow CI run is stuck on.
 
 #### Category 3: Making assertions _in_ the function passed into `Eventually`
 
