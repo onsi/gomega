@@ -2,8 +2,11 @@ package ghttp_test
 
 import (
 	"bytes"
+	"encoding/base64"
+	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
@@ -11,6 +14,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"testing/iotest"
 
 	"github.com/onsi/gomega/gbytes"
 	"github.com/onsi/gomega/ghttp/protobuf"
@@ -297,6 +301,201 @@ var _ = Describe("TestServer", func() {
 	})
 
 	Describe("Request Handlers", func() {
+		Describe("naming the request in a failure message", func() {
+			var failures []string
+
+			// send sends the request and records the failures its handler reports
+			send := func(method, path string, header http.Header, body string) {
+				GinkgoHelper()
+				req, err := http.NewRequest(method, s.URL()+path, strings.NewReader(body))
+				Expect(err).ShouldNot(HaveOccurred())
+				maps.Copy(req.Header, header)
+				failures = InterceptGomegaFailures(func() {
+					http.DefaultClient.Do(req)
+				})
+				Expect(failures).ShouldNot(BeEmpty())
+			}
+
+			// do is send for a handler that reports one failure
+			do := func(method, path string, header http.Header, body string) {
+				GinkgoHelper()
+				send(method, path, header, body)
+				Expect(failures).Should(HaveLen(1))
+			}
+
+			// handle calls the handler directly with a request the server would not have built
+			handle := func(handler http.HandlerFunc, req *http.Request) {
+				GinkgoHelper()
+				failures = InterceptGomegaFailures(func() {
+					handler(httptest.NewRecorder(), req)
+				})
+				Expect(failures).ShouldNot(BeEmpty())
+			}
+
+			It("names the request that failed, among several handlers", func() {
+				s.AppendHandlers(
+					VerifyRequest("GET", "/a"),
+					VerifyRequest("POST", "/b", "x=1"),
+					VerifyRequest("GET", "/c"),
+				)
+				resp, err = http.Get(s.URL() + "/a")
+				Expect(err).ShouldNot(HaveOccurred())
+
+				do("GET", "/b?x=1", nil, "")
+				Expect(failures[0]).Should(Equal("GET /b?x=1: Method mismatch\nExpected\n    <string>: GET\nto equal\n    <string>: POST"))
+			})
+
+			It("names the request when the method does not match", func() {
+				s.AppendHandlers(VerifyRequest("POST", "/foo"))
+				do("GET", "/foo?x=1&y=2", nil, "")
+				Expect(failures[0]).Should(HavePrefix("GET /foo?x=1&y=2: Method mismatch\n"))
+			})
+
+			It("names the request when the path does not match", func() {
+				s.AppendHandlers(VerifyRequest("GET", "/foo"))
+				do("GET", "/bar?x=1", nil, "")
+				Expect(failures[0]).Should(HavePrefix("GET /bar?x=1: Path mismatch\n"))
+			})
+
+			It("names the request when the query does not match", func() {
+				s.AppendHandlers(VerifyRequest("GET", "/foo", "x=1"))
+				do("GET", "/foo?x=2&y=3", nil, "")
+				Expect(failures[0]).Should(HavePrefix("GET /foo?x=2&y=3: RawQuery mismatch\n"))
+			})
+
+			It("shows a percent-encoded query as it was sent", func() {
+				s.AppendHandlers(VerifyRequest("POST", "/foo"))
+				do("GET", "/foo?q=100%25&r=a%20b", nil, "")
+				Expect(failures[0]).Should(HavePrefix("GET /foo?q=100%25&r=a%20b: Method mismatch\n"))
+			})
+
+			It("shows a CONNECT request's target", func() {
+				handle(VerifyRequest("GET", "/foo"), httptest.NewRequest(http.MethodConnect, "example.com:443", nil))
+				Expect(failures[0]).Should(HavePrefix("CONNECT example.com:443: Method mismatch\n"))
+			})
+
+			It("shows an absolute-form request's target with its host", func() {
+				handle(VerifyRequest("POST", "/abs"), httptest.NewRequest("GET", "http://other.example/abs?x=1", nil))
+				Expect(failures[0]).Should(HavePrefix("GET http://other.example/abs?x=1: Method mismatch\n"))
+			})
+
+			It("names just the method for a request with no URL", func() {
+				handle(VerifyHeaderKV("X-Token", "good"), &http.Request{Method: "GET", Header: http.Header{}})
+				Expect(failures[0]).Should(HavePrefix("GET: Header mismatch for key: X-Token\n"))
+			})
+
+			It("falls back to the URL for a request that was not received", func() {
+				req, err := http.NewRequest("GET", "http://other.example/foo?x=1", nil)
+				Expect(err).ShouldNot(HaveOccurred())
+				handle(VerifyHeaderKV("X-Token", "good"), req)
+				Expect(failures[0]).Should(HavePrefix("GET /foo?x=1: Header mismatch for key: X-Token\n"))
+			})
+
+			It("names the request when the expected query is malformed", func() {
+				s.AppendHandlers(VerifyRequest("GET", "/foo", "%zz"))
+				send("GET", "/foo?x=1", nil, "")
+				Expect(failures[0]).Should(HavePrefix("GET /foo?x=1: Expected RawQuery is malformed\n"))
+			})
+
+			It("names the request when the body cannot be read", func() {
+				req := httptest.NewRequest("POST", "/foo?x=1", iotest.ErrReader(errors.New("boom")))
+				handle(VerifyBody([]byte("some body")), req)
+				Expect(failures[0]).Should(HavePrefix("POST /foo?x=1: Could not read the request body\n"))
+			})
+
+			It("names the request when the protobuf cannot be unmarshalled", func() {
+				s.AppendHandlers(VerifyProtoRepresenting(&protobuf.SimpleMessage{Id: proto.Int32(1)}))
+				send("POST", "/foo?x=1", http.Header{"Content-Type": {"application/x-protobuf"}}, "a=b")
+				Expect(failures[0]).Should(HavePrefix("POST /foo?x=1: Failed to unmarshal protobuf\n"))
+			})
+
+			It("names the request when the expected protobuf is not a message", func() {
+				req := httptest.NewRequest("POST", "/foo?x=1", nil)
+				req.Header.Set("Content-Type", "application/x-protobuf")
+				handle(VerifyProtoRepresenting(notAMessage{}), req)
+				Expect(failures[0]).Should(HavePrefix("POST /foo?x=1: Expected message type\n"))
+			})
+
+			It("names the request when the form cannot be parsed", func() {
+				s.AppendHandlers(VerifyFormKV("a", "b"))
+				do("POST", "/foo?x=1", http.Header{"Content-Type": {"application/x-www-form-urlencoded"}}, "a=%zz")
+				Expect(failures[0]).Should(HavePrefix("POST /foo?x=1: Could not parse the request's form\n"))
+			})
+
+			It("names the request when there is no Authorization header", func() {
+				s.AppendHandlers(VerifyBasicAuth("bob", "bassword"))
+				do("GET", "/foo?x=1", nil, "")
+				Expect(failures[0]).Should(HavePrefix("GET /foo?x=1: Authorization header must be specified\n"))
+			})
+
+			DescribeTable("names the request when the Authorization header is not usable Basic auth",
+				func(authorization, expected string) {
+					s.AppendHandlers(VerifyBasicAuth("bob", "bassword"))
+					do("GET", "/foo?x=1", http.Header{"Authorization": {authorization}}, "")
+					Expect(failures[0]).Should(HavePrefix(expected))
+				},
+				Entry("a scheme other than Basic", "Bearer abcdefgh", "GET /foo?x=1: Authorization header must use the Basic scheme\n"),
+				Entry("a header shorter than the scheme", "Bas", "GET /foo?x=1: Authorization header must use the Basic scheme\n"),
+				Entry("credentials that are not base64", "Basic !!!", "GET /foo?x=1: Could not decode the Authorization header\n"),
+			)
+
+			It("accepts the Basic scheme in any case", func() {
+				s.AppendHandlers(VerifyBasicAuth("bob", "bassword"))
+				req, err := http.NewRequest("GET", s.URL()+"/foo?x=1", nil)
+				Expect(err).ShouldNot(HaveOccurred())
+				req.Header.Set("Authorization", "basic "+base64.StdEncoding.EncodeToString([]byte("bob:bassword")))
+				Expect(InterceptGomegaFailures(func() {
+					http.DefaultClient.Do(req)
+				})).Should(BeEmpty())
+			})
+
+			It("names the request when a header does not match", func() {
+				s.AppendHandlers(VerifyHeaderKV("X-Token", "good"))
+				do("GET", "/foo?x=1", http.Header{"X-Token": {"bad"}}, "")
+				Expect(failures[0]).Should(HavePrefix("GET /foo?x=1: Header mismatch for key: X-Token\n"))
+			})
+
+			It("names the request when the body does not match", func() {
+				s.AppendHandlers(VerifyBody([]byte("some body")))
+				do("POST", "/foo?x=1", nil, "wrong body")
+				Expect(failures[0]).Should(HavePrefix("POST /foo?x=1: Body Mismatch\n"))
+			})
+
+			It("names the request when the JSON does not match", func() {
+				s.AppendHandlers(VerifyJSON(`{"a":3}`))
+				do("POST", "/foo?x=1", http.Header{"Content-Type": {"application/json"}}, `{"a":4}`)
+				Expect(failures[0]).Should(HavePrefix("POST /foo?x=1: JSON Mismatch\n"))
+			})
+
+			It("names the request when the protobuf does not match", func() {
+				s.AppendHandlers(VerifyProtoRepresenting(&protobuf.SimpleMessage{Id: proto.Int32(1), Description: proto.String("x")}))
+				data, err := proto.Marshal(&protobuf.SimpleMessage{Id: proto.Int32(1), Description: proto.String("y")})
+				Expect(err).ShouldNot(HaveOccurred())
+				do("POST", "/foo?x=1", http.Header{"Content-Type": {"application/x-protobuf"}}, string(data))
+				Expect(failures[0]).Should(HavePrefix("POST /foo?x=1: ProtoBuf Mismatch\n"))
+			})
+
+			DescribeTable("names the request for every other verifier",
+				func(handler http.HandlerFunc, header http.Header, body string, expected string) {
+					s.AppendHandlers(handler)
+					do("POST", "/foo?x=1", header, body)
+					Expect(failures[0]).Should(HavePrefix(expected))
+				},
+				Entry("VerifyContentType", VerifyContentType("application/json"),
+					http.Header{"Content-Type": {"text/plain"}}, "", "POST /foo?x=1: Content-Type mismatch\n"),
+				Entry("VerifyMimeType", VerifyMimeType("application/json"),
+					http.Header{"Content-Type": {"text/plain"}}, "", "POST /foo?x=1: Mime type mismatch\n"),
+				Entry("VerifyBasicAuth", VerifyBasicAuth("bob", "bassword"),
+					http.Header{"Authorization": {"Basic Ym9iOm5vcGU="}}, "", "POST /foo?x=1: Authorization mismatch\n"),
+				Entry("VerifyHost", VerifyHost("example.com"),
+					nil, "", "POST /foo?x=1: Host mismatch\n"),
+				Entry("VerifyForm", VerifyFormKV("a", "c"),
+					http.Header{"Content-Type": {"application/x-www-form-urlencoded"}}, "a=b", "POST /foo?x=1: Form mismatch for key: a\n"),
+				Entry("VerifyFormFile", VerifyFormFile("upload", "data.json", "x"),
+					http.Header{"Content-Type": {"application/x-www-form-urlencoded"}}, "a=b", "POST /foo?x=1: VerifyFormFile requires a multipart/form-data request\n"),
+			)
+		})
+
 		Describe("VerifyRequest", func() {
 			BeforeEach(func() {
 				s.AppendHandlers(VerifyRequest("GET", "/foo"))
@@ -777,7 +976,7 @@ var _ = Describe("TestServer", func() {
 						resp, err = postMultipart(s.URL()+"/foo", formValues, nil)
 					})
 					Expect(failures).Should(HaveLen(1))
-					Expect(failures[0]).Should(ContainSubstring("Form mismatch for key: group"))
+					Expect(failures[0]).Should(HavePrefix("POST /foo: Form mismatch for key: group\n"))
 				})
 			})
 		})
@@ -842,7 +1041,7 @@ var _ = Describe("TestServer", func() {
 						resp, err = postMultipart(s.URL()+"/foo", url.Values{"users": []string{"user1"}}, nil)
 					})
 					Expect(failures).Should(HaveLen(1))
-					Expect(failures[0]).Should(ContainSubstring("Form mismatch for key: users"))
+					Expect(failures[0]).Should(HavePrefix("POST /foo: Form mismatch for key: users\n"))
 				})
 			})
 		})
@@ -881,7 +1080,7 @@ var _ = Describe("TestServer", func() {
 					s.AppendHandlers(VerifyFormFile("upload", "data.json", "x"))
 					failures := InterceptGomegaFailures(func() { post(upload{"upload", "other.json", "x"}) })
 					Expect(failures).Should(HaveLen(1))
-					Expect(failures[0]).Should(ContainSubstring(`Form file "upload" filename`))
+					Expect(failures[0]).Should(HavePrefix(`POST /foo: Form file "upload" filename`))
 					Expect(failures[0]).Should(ContainSubstring("other.json"))
 					Expect(failures[0]).ShouldNot(ContainSubstring("contents"))
 				})
@@ -890,7 +1089,7 @@ var _ = Describe("TestServer", func() {
 					s.AppendHandlers(VerifyFormFile("upload", "data.json", "expected"))
 					failures := InterceptGomegaFailures(func() { post(upload{"upload", "data.json", "actual"}) })
 					Expect(failures).Should(HaveLen(1))
-					Expect(failures[0]).Should(ContainSubstring(`Form file "upload" contents`))
+					Expect(failures[0]).Should(HavePrefix(`POST /foo: Form file "upload" contents`))
 					Expect(failures[0]).Should(ContainSubstring("actual"))
 				})
 
@@ -905,7 +1104,7 @@ var _ = Describe("TestServer", func() {
 					s.AppendHandlers(VerifyFormFile("upload", "data.json", "x"))
 					failures := InterceptGomegaFailures(func() { post(upload{"other", "data.json", "x"}) })
 					Expect(failures).Should(HaveLen(1))
-					Expect(failures[0]).Should(ContainSubstring(`Form has no file for key "upload"`))
+					Expect(failures[0]).Should(HavePrefix(`POST /foo: Form has no file for key "upload"`))
 				})
 			})
 
@@ -1658,6 +1857,14 @@ var _ = Describe("TestServer", func() {
 		})
 	})
 })
+
+// notAMessage satisfies protoiface.MessageV1, but it is not a pointer to a message type, so VerifyProtoRepresenting
+// cannot build a value to unmarshal into
+type notAMessage map[string]string
+
+func (notAMessage) Reset()         {}
+func (notAMessage) String() string { return "" }
+func (notAMessage) ProtoMessage()  {}
 
 type upload struct{ field, filename, contents string }
 

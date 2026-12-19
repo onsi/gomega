@@ -36,6 +36,20 @@ func NewGHTTPWithGomega(gomega Gomega) *GHTTPWithGomega {
 	}
 }
 
+// describe is the annotation for an assertion on req: the request's method and target, then the description.
+// The target is the request-target as received, so CONNECT and absolute-form requests show as they were sent;
+// a request that was not received over the wire falls back to its URL, and to the method alone without one.
+// The prefix is joined on after formatting, so a % in the query is never read as a verb.
+func describe(req *http.Request, format string, args ...any) func() string {
+	return func() string {
+		target := req.RequestURI
+		if target == "" && req.URL != nil {
+			target = req.URL.RequestURI()
+		}
+		return strings.TrimSpace(req.Method+" "+target) + ": " + fmt.Sprintf(format, args...)
+	}
+}
+
 // CombineHandler takes variadic list of handlers and produces one handler
 // that calls each handler in order.
 func CombineHandlers(handlers ...http.HandlerFunc) http.HandlerFunc {
@@ -53,18 +67,18 @@ func CombineHandlers(handlers ...http.HandlerFunc) http.HandlerFunc {
 // Alternatively you can pass in a matcher (ContainSubstring("/foo") and MatchRegexp("/foo/[a-f0-9]+") for example)
 func (g GHTTPWithGomega) VerifyRequest(method string, path any, rawQuery ...string) http.HandlerFunc {
 	return func(w http.ResponseWriter, req *http.Request) {
-		g.gomega.Expect(req.Method).Should(Equal(method), "Method mismatch")
+		g.gomega.Expect(req.Method).Should(Equal(method), describe(req, "Method mismatch"))
 		switch p := path.(type) {
 		case types.GomegaMatcher:
-			g.gomega.Expect(req.URL.Path).Should(p, "Path mismatch")
+			g.gomega.Expect(req.URL.Path).Should(p, describe(req, "Path mismatch"))
 		default:
-			g.gomega.Expect(req.URL.Path).Should(Equal(path), "Path mismatch")
+			g.gomega.Expect(req.URL.Path).Should(Equal(path), describe(req, "Path mismatch"))
 		}
 		if len(rawQuery) > 0 {
 			values, err := url.ParseQuery(rawQuery[0])
-			g.gomega.Expect(err).ShouldNot(HaveOccurred(), "Expected RawQuery is malformed")
+			g.gomega.Expect(err).ShouldNot(HaveOccurred(), describe(req, "Expected RawQuery is malformed"))
 
-			g.gomega.Expect(req.URL.Query()).Should(Equal(values), "RawQuery mismatch")
+			g.gomega.Expect(req.URL.Query()).Should(Equal(values), describe(req, "RawQuery mismatch"))
 		}
 	}
 }
@@ -73,7 +87,7 @@ func (g GHTTPWithGomega) VerifyRequest(method string, path any, rawQuery ...stri
 // specified value
 func (g GHTTPWithGomega) VerifyContentType(contentType string) http.HandlerFunc {
 	return func(w http.ResponseWriter, req *http.Request) {
-		g.gomega.Expect(req.Header.Get("Content-Type")).Should(Equal(contentType))
+		g.gomega.Expect(req.Header.Get("Content-Type")).Should(Equal(contentType), describe(req, "Content-Type mismatch"))
 	}
 }
 
@@ -81,7 +95,7 @@ func (g GHTTPWithGomega) VerifyContentType(contentType string) http.HandlerFunc 
 // in Content-Type header
 func (g GHTTPWithGomega) VerifyMimeType(mimeType string) http.HandlerFunc {
 	return func(w http.ResponseWriter, req *http.Request) {
-		g.gomega.Expect(strings.Split(req.Header.Get("Content-Type"), ";")[0]).Should(Equal(mimeType))
+		g.gomega.Expect(strings.Split(req.Header.Get("Content-Type"), ";")[0]).Should(Equal(mimeType), describe(req, "Mime type mismatch"))
 	}
 }
 
@@ -90,12 +104,20 @@ func (g GHTTPWithGomega) VerifyMimeType(mimeType string) http.HandlerFunc {
 func (g GHTTPWithGomega) VerifyBasicAuth(username string, password string) http.HandlerFunc {
 	return func(w http.ResponseWriter, req *http.Request) {
 		auth := req.Header.Get("Authorization")
-		g.gomega.Expect(auth).ShouldNot(Equal(""), "Authorization header must be specified")
+		if !g.gomega.Expect(auth).ShouldNot(Equal(""), describe(req, "Authorization header must be specified")) {
+			return
+		}
+		scheme, encoded, _ := strings.Cut(auth, " ")
+		if !g.gomega.Expect(strings.EqualFold(scheme, "Basic")).Should(BeTrue(), describe(req, "Authorization header must use the Basic scheme")) {
+			return
+		}
 
-		decoded, err := base64.StdEncoding.DecodeString(auth[6:])
-		g.gomega.Expect(err).ShouldNot(HaveOccurred())
+		decoded, err := base64.StdEncoding.DecodeString(encoded)
+		if !g.gomega.Expect(err).ShouldNot(HaveOccurred(), describe(req, "Could not decode the Authorization header")) {
+			return
+		}
 
-		g.gomega.Expect(string(decoded)).Should(Equal(fmt.Sprintf("%s:%s", username, password)), "Authorization mismatch")
+		g.gomega.Expect(string(decoded)).Should(Equal(fmt.Sprintf("%s:%s", username, password)), describe(req, "Authorization mismatch"))
 	}
 }
 
@@ -108,7 +130,7 @@ func (g GHTTPWithGomega) VerifyHeader(header http.Header) http.HandlerFunc {
 	return func(w http.ResponseWriter, req *http.Request) {
 		for key, values := range header {
 			key = http.CanonicalHeaderKey(key)
-			g.gomega.Expect(req.Header[key]).Should(Equal(values), "Header mismatch for key: %s", key)
+			g.gomega.Expect(req.Header[key]).Should(Equal(values), describe(req, "Header mismatch for key: %s", key))
 		}
 	}
 }
@@ -128,9 +150,9 @@ func (g GHTTPWithGomega) VerifyHost(host any) http.HandlerFunc {
 	return func(w http.ResponseWriter, req *http.Request) {
 		switch p := host.(type) {
 		case types.GomegaMatcher:
-			g.gomega.Expect(req.Host).Should(p, "Host mismatch")
+			g.gomega.Expect(req.Host).Should(p, describe(req, "Host mismatch"))
 		default:
-			g.gomega.Expect(req.Host).Should(Equal(host), "Host mismatch")
+			g.gomega.Expect(req.Host).Should(Equal(host), describe(req, "Host mismatch"))
 		}
 	}
 }
@@ -142,8 +164,8 @@ func (g GHTTPWithGomega) VerifyBody(expectedBody []byte) http.HandlerFunc {
 		func(w http.ResponseWriter, req *http.Request) {
 			body, err := gutil.ReadAll(req.Body)
 			req.Body.Close()
-			g.gomega.Expect(err).ShouldNot(HaveOccurred())
-			g.gomega.Expect(body).Should(Equal(expectedBody), "Body Mismatch")
+			g.gomega.Expect(err).ShouldNot(HaveOccurred(), describe(req, "Could not read the request body"))
+			g.gomega.Expect(body).Should(Equal(expectedBody), describe(req, "Body Mismatch"))
 		},
 	)
 }
@@ -158,8 +180,8 @@ func (g GHTTPWithGomega) VerifyJSON(expectedJSON string) http.HandlerFunc {
 		func(w http.ResponseWriter, req *http.Request) {
 			body, err := gutil.ReadAll(req.Body)
 			req.Body.Close()
-			g.gomega.Expect(err).ShouldNot(HaveOccurred())
-			g.gomega.Expect(body).Should(MatchJSON(expectedJSON), "JSON Mismatch")
+			g.gomega.Expect(err).ShouldNot(HaveOccurred(), describe(req, "Could not read the request body"))
+			g.gomega.Expect(body).Should(MatchJSON(expectedJSON), describe(req, "JSON Mismatch"))
 		},
 	)
 }
@@ -195,7 +217,7 @@ func (g GHTTPWithGomega) VerifyForm(values url.Values) http.HandlerFunc {
 			return
 		}
 		for key, vals := range values {
-			g.gomega.Expect(r.Form[key]).Should(Equal(vals), "Form mismatch for key: %s", key)
+			g.gomega.Expect(r.Form[key]).Should(Equal(vals), describe(r, "Form mismatch for key: %s", key))
 		}
 	}
 }
@@ -228,14 +250,14 @@ func (g GHTTPWithGomega) VerifyFormFile(key string, filename any, contents any) 
 	contentsExpected, contentsMatcher := g.formFileExpectation("contents", contents)
 	return func(w http.ResponseWriter, r *http.Request) {
 		mediaType, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
-		if !g.gomega.Expect(mediaType).Should(Equal("multipart/form-data"), "VerifyFormFile requires a multipart/form-data request") {
+		if !g.gomega.Expect(mediaType).Should(Equal("multipart/form-data"), describe(r, "VerifyFormFile requires a multipart/form-data request")) {
 			return
 		}
 		if !g.parseForm(r) {
 			return
 		}
 		keys := slices.Sorted(maps.Keys(r.MultipartForm.File))
-		if !g.gomega.Expect(keys).Should(ContainElement(key), "Form has no file for key %q", key) {
+		if !g.gomega.Expect(keys).Should(ContainElement(key), describe(r, "Form has no file for key %q", key)) {
 			return
 		}
 		headers := r.MultipartForm.File[key]
@@ -244,23 +266,23 @@ func (g GHTTPWithGomega) VerifyFormFile(key string, filename any, contents any) 
 		for i, header := range headers {
 			names[i] = header.Filename
 			f, err := header.Open()
-			if !g.gomega.Expect(err).ShouldNot(HaveOccurred(), "Could not open form file %q", header.Filename) {
+			if !g.gomega.Expect(err).ShouldNot(HaveOccurred(), describe(r, "Could not open form file %q", header.Filename)) {
 				return
 			}
 			b, err := io.ReadAll(f)
 			f.Close()
-			if !g.gomega.Expect(err).ShouldNot(HaveOccurred(), "Could not read form file %q", header.Filename) {
+			if !g.gomega.Expect(err).ShouldNot(HaveOccurred(), describe(r, "Could not read form file %q", header.Filename)) {
 				return
 			}
 			data[i] = string(b)
 		}
 		if len(headers) == 1 {
-			if g.gomega.Expect(names[0]).Should(filenameMatcher, "Form file %q filename", key) {
-				g.gomega.Expect(data[0]).Should(contentsMatcher, "Form file %q contents", key)
+			if g.gomega.Expect(names[0]).Should(filenameMatcher, describe(r, "Form file %q filename", key)) {
+				g.gomega.Expect(data[0]).Should(contentsMatcher, describe(r, "Form file %q contents", key))
 			}
 			return
 		}
-		if !g.gomega.Expect(names).Should(ContainElement(filenameExpected), "No file under form key %q has a matching filename", key) {
+		if !g.gomega.Expect(names).Should(ContainElement(filenameExpected), describe(r, "No file under form key %q has a matching filename", key)) {
 			return
 		}
 		var candidates []string
@@ -269,7 +291,7 @@ func (g GHTTPWithGomega) VerifyFormFile(key string, filename any, contents any) 
 				candidates = append(candidates, data[i])
 			}
 		}
-		g.gomega.Expect(candidates).Should(ContainElement(contentsExpected), "No file under form key %q with a matching filename has matching contents.  Files received: %q", key, names)
+		g.gomega.Expect(candidates).Should(ContainElement(contentsExpected), describe(r, "No file under form key %q with a matching filename has matching contents.  Files received: %q", key, names))
 	}
 }
 
@@ -282,7 +304,7 @@ func (g GHTTPWithGomega) parseForm(r *http.Request) bool {
 	} else {
 		err = r.ParseForm()
 	}
-	return g.gomega.Expect(err).ShouldNot(HaveOccurred(), "Could not parse the request's form")
+	return g.gomega.Expect(err).ShouldNot(HaveOccurred(), describe(r, "Could not parse the request's form"))
 }
 
 // formFileExpectation returns the expectation to hand to Gomega (a matcher or a plain string, so failure
@@ -311,20 +333,22 @@ func (g GHTTPWithGomega) VerifyProtoRepresenting(expected protoiface.MessageV1) 
 		g.VerifyContentType("application/x-protobuf"),
 		func(w http.ResponseWriter, req *http.Request) {
 			body, err := gutil.ReadAll(req.Body)
-			g.gomega.Expect(err).ShouldNot(HaveOccurred())
+			g.gomega.Expect(err).ShouldNot(HaveOccurred(), describe(req, "Could not read the request body"))
 			req.Body.Close()
 
 			expectedType := reflect.TypeOf(expected)
 			actualValuePtr := reflect.New(expectedType.Elem())
 
 			actual, ok := actualValuePtr.Interface().(protoiface.MessageV1)
-			g.gomega.Expect(ok).Should(BeTrueBecause("Message value should be a protoiface.MessageV1"))
+			if !g.gomega.Expect(ok).Should(BeTrueBecause("Message value should be a protoiface.MessageV1"), describe(req, "Expected message type")) {
+				return
+			}
 
 			err = proto.Unmarshal(body, protoadapt.MessageV2Of(actual))
-			g.gomega.Expect(err).ShouldNot(HaveOccurred(), "Failed to unmarshal protobuf")
+			g.gomega.Expect(err).ShouldNot(HaveOccurred(), describe(req, "Failed to unmarshal protobuf"))
 
 			g.gomega.Expect(proto.Equal(protoadapt.MessageV2Of(expected), protoadapt.MessageV2Of(actual))).
-				Should(BeTrue(), "ProtoBuf Mismatch")
+				Should(BeTrue(), describe(req, "ProtoBuf Mismatch"))
 		},
 	)
 }
