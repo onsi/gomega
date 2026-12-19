@@ -897,6 +897,30 @@ succeeds if `ACTUAL` is `nil`.  The intended usage is
 
 where `FUNCTION()` is a function call that returns an error-type as its *first or only* return value.  See [Handling Errors](#handling-errors) for a more detailed discussion.
 
+#### Successfully(VALUE, ERR) (the opt-in `success` package)
+
+If you'd rather have the value than assert on it, `Successfully` returns the first value of a `(value, error)` pair and fails the spec if the error is non-nil:
+
+```go
+import . "github.com/onsi/gomega/success"
+
+foo := Successfully(Bar(42))
+Ω(foo.Name).Should(Equal("bar"))
+```
+
+It lives in its own package so you can dot-import it only where you want it, and it never collides with a `Successfully` of your own when you dot-import Gomega.  The failure is attributed to the line that called `Successfully`.  If your fail handler returns rather than panicking (Ginkgo's panics) `Successfully` returns the zero value.
+
+> Don't use `Successfully` inside the function you pass to `Eventually(func(g Gomega) {...})`.  It fails through the global Gomega, so a failure there fails the spec instead of making `Eventually` try again, and Go has no generic methods to hang a `Successfully` on `g`.  Use `g.Expect(err).NotTo(HaveOccurred())` there.
+
+There is deliberately only the two-value form.  If you want one for three values, it's three lines:
+
+```go
+func Successfully2[A, B any](a A, b B, err error) (A, B) {
+    Expect(err).WithOffset(1).NotTo(HaveOccurred())
+    return a, b
+}
+```
+
 #### MatchError(expected any)
 
 ```go
