@@ -86,7 +86,7 @@ var _ = Describe("Map", func() {
 		//we do a number of checks to make sure everything's included
 		m.Match(actual)
 		Expect(m.FailureMessage(actual)).Should(HavePrefix(
-			"Expected\n    <string>: \nto match keys: {\n",
+			"Expected\n    <map[string]string | len:2>: {\"A\": \"b\", \"C\": \"c\"}\nto match keys: {\n",
 		))
 		Expect(m.FailureMessage(actual)).Should(ContainSubstring(
 			".\"A\":\n	Expected\n	    <string>: b\n	to equal\n	    <string>: a\n",
@@ -97,5 +97,26 @@ var _ = Describe("Map", func() {
 		Expect(m.FailureMessage(actual)).Should(ContainSubstring(
 			".\"C\":\n	unexpected key C: map[",
 		))
+	})
+
+	Describe("failure message heading", func() {
+		It("shows the actual map for MatchKeys", func() {
+			m := MatchKeys(IgnoreExtras, Keys{"A": Equal("x")})
+			Expect(m.Match(allKeys)).To(BeFalse())
+			Expect(m.FailureMessage(allKeys)).To(Equal(
+				"Expected\n    <map[string]string | len:2>: {\"A\": \"a\", \"B\": \"b\"}\n" +
+					"to match keys: {\n" +
+					".\"A\":\n\tExpected\n\t    <string>: a\n\tto equal\n\t    <string>: x\n" +
+					"}\n",
+			))
+		})
+
+		It("shows the actual map for MatchAllKeys", func() {
+			m := MatchAllKeys(Keys{"A": Equal("x"), "B": Equal("b")})
+			Expect(m.Match(allKeys)).To(BeFalse())
+			Expect(m.FailureMessage(allKeys)).To(HavePrefix(
+				"Expected\n    <map[string]string | len:2>: {\"A\": \"a\", \"B\": \"b\"}\nto match keys: {\n",
+			))
+		})
 	})
 })

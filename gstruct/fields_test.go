@@ -6,6 +6,16 @@ import (
 	. "github.com/onsi/gomega/gstruct"
 )
 
+type runnableStatus struct {
+	Phase string
+	Count int
+}
+
+type runnable struct {
+	Name   string
+	Status runnableStatus
+}
+
 var _ = Describe("Struct", func() {
 	allFields := struct{ A, B string }{"a", "b"}
 	missingFields := struct{ A string }{"a"}
@@ -157,7 +167,7 @@ var _ = Describe("Struct", func() {
 		//we do a number of checks to make sure everything's included
 		m.Match(actual)
 		Expect(m.FailureMessage(actual)).Should(HavePrefix(
-			"Expected\n    <string>: \nto match fields: {\n",
+			"Expected\n    <struct { A string; C string }>: {A: \"b\", C: \"c\"}\nto match fields: {\n",
 		))
 		Expect(m.FailureMessage(actual)).Should(ContainSubstring(
 			".A:\n	Expected\n	    <string>: b\n	to equal\n	    <string>: a\n",
@@ -168,5 +178,60 @@ var _ = Describe("Struct", func() {
 		Expect(m.FailureMessage(actual)).Should(ContainSubstring(
 			".C:\n	unexpected field C: {A:b C:c}",
 		))
+	})
+
+	Describe("failure message heading", func() {
+		var status runnableStatus
+
+		BeforeEach(func() {
+			status = runnableStatus{Phase: "Running", Count: 2}
+		})
+
+		It("shows the actual struct for MatchFields", func() {
+			m := MatchFields(IgnoreExtras, Fields{"Phase": Equal("Done")})
+			Expect(m.Match(status)).To(BeFalse())
+			Expect(m.FailureMessage(status)).To(Equal(
+				"Expected\n    <gstruct_test.runnableStatus>: {Phase: \"Running\", Count: 2}\n" +
+					"to match fields: {\n" +
+					".Phase:\n\tExpected\n\t    <string>: Running\n\tto equal\n\t    <string>: Done\n" +
+					"}\n",
+			))
+		})
+
+		It("shows the actual struct for MatchAllFields", func() {
+			m := MatchAllFields(Fields{"Phase": Equal("Done"), "Count": Equal(2)})
+			Expect(m.Match(status)).To(BeFalse())
+			Expect(m.FailureMessage(status)).To(HavePrefix(
+				"Expected\n    <gstruct_test.runnableStatus>: {Phase: \"Running\", Count: 2}\nto match fields: {\n",
+			))
+		})
+
+		It("shows the struct a pointer points to for PointTo(MatchFields(...))", func() {
+			m := PointTo(MatchFields(IgnoreExtras, Fields{"Phase": Equal("Done")}))
+			Expect(m.Match(&status)).To(BeFalse())
+			Expect(m.FailureMessage(&status)).To(HavePrefix(
+				"Expected\n    <gstruct_test.runnableStatus>: {Phase: \"Running\", Count: 2}\nto match fields: {\n",
+			))
+			Expect(m.FailureMessage(&status)).To(ContainSubstring(
+				".Phase:\n\tExpected\n\t    <string>: Running\n\tto equal\n\t    <string>: Done\n",
+			))
+		})
+
+		It("shows the whole outer struct, nested struct included, and names the inner failure's path", func() {
+			r := runnable{Name: "job", Status: status}
+			m := MatchAllFields(Fields{
+				"Name": Equal("job"),
+				"Status": MatchFields(IgnoreExtras, Fields{
+					"Phase": Equal("Done"),
+				}),
+			})
+			Expect(m.Match(r)).To(BeFalse())
+			Expect(m.FailureMessage(r)).To(HavePrefix(
+				"Expected\n    <gstruct_test.runnable>: {\n        Name: \"job\",\n        Status: {Phase: \"Running\", Count: 2},\n    }\nto match fields: {\n",
+			))
+			Expect(m.FailureMessage(r)).To(ContainSubstring(
+				".Status.Phase:\n\tExpected\n\t    <string>: Running\n\tto equal\n\t    <string>: Done\n",
+			))
+		})
 	})
 })
