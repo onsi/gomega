@@ -79,6 +79,18 @@ created by main.foo`,
 			ShouldNot(HaveLeaked(), "should not find any leaks by default")
 	})
 
+	It("ignores the goroutine Ginkgo's CLI uses to read its lifeline", func() {
+		m := HaveLeaked()
+		Expect(m.Match([]Goroutine{
+			{
+				ID:              42,
+				State:           "IO wait",
+				TopFunction:     "internal/poll.runtime_pollWait",
+				CreatorFunction: "github.com/onsi/ginkgo/v2/internal/interrupt_handler.follow",
+			},
+		})).To(BeFalse())
+	})
+
 	When("using signals", func() {
 
 		It("doesn't find leaks", func() {

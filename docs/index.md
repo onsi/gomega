@@ -3999,6 +3999,7 @@ names of the topmost functions on their stacks (backtraces):
   `github.com/onsi/ginkgo/v2/internal/interrupt_handler.(*InterruptHandler).registerForInterrupts`,
   - the creators `github.com/onsi/ginkgo/v2/internal.(*genericOutputInterceptor).ResumeIntercepting` and `github.com/onsi/ginkgo/v2/internal.(*genericOutputInterceptor).ResumeIntercepting...`,
   - the creator `github.com/onsi/ginkgo/v2/internal.RegisterForProgressSignal`,
+  - the creator `github.com/onsi/ginkgo/v2/internal/interrupt_handler.follow`,
   - and finally
   `github.com/onsi/ginkgo/internal/specrunner.(*SpecRunner).registerForInterrupts`
   (for v1 support).

@@ -3,6 +3,7 @@
 ### Features
 
 ### Fixes
+- `gleak` ignores the goroutine that Ginkgo's CLI-launched suite processes use to read the lifeline from the CLI, so `HaveLeaked()` no longer reports it as a leak.
 
 ### Maintenance
 
