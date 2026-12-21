@@ -44,6 +44,25 @@ var _ = Describe("HaveExactElements", func() {
 
 			Expect(failures).Should(HaveLen(1))
 		})
+
+		DescribeTable("should return an error instead of panicking",
+			func(actual any) {
+				success, err := HaveExactElements(5).Match(actual)
+				Expect(success).Should(BeFalse())
+				Expect(err).Should(MatchError(ContainSubstring("HaveExactElements matcher expects an array/slice/iter.Seq")))
+			},
+			Entry("an int", 5),
+			Entry("nil", nil),
+			Entry("a string", "foo"),
+		)
+
+		It("should still accept arrays, slices and iter.Seq", func() {
+			Expect(HaveExactElements("foo", "bar").Match([2]string{"foo", "bar"})).Should(BeTrue())
+			Expect(HaveExactElements("foo", "bar").Match([]string{"foo", "bar"})).Should(BeTrue())
+			if miter.HasIterators() {
+				Expect(HaveExactElements("foo", "bar", "baz").Match(universalIter)).Should(BeTrue())
+			}
+		})
 	})
 
 	When("passed matchers", func() {
