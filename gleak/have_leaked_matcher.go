@@ -51,6 +51,7 @@ var standardFilters = []types.GomegaMatcher{
 	IgnoringCreator("github.com/onsi/ginkgo/v2/internal.(*genericOutputInterceptor).ResumeIntercepting"),
 	IgnoringCreator("github.com/onsi/ginkgo/v2/internal.(*genericOutputInterceptor).ResumeIntercepting..."),
 	IgnoringCreator("github.com/onsi/ginkgo/v2/internal.RegisterForProgressSignal"),
+	IgnoringCreator("github.com/onsi/ginkgo/v2/internal/interrupt_handler.follow"),
 
 	// goroutines of Go's own testing package for its own workings...
 	IgnoringTopFunction("testing.RunTests [chan receive]"),
