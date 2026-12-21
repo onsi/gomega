@@ -5,6 +5,7 @@
 ### Fixes
 
 ### Maintenance
+- Gomega's own tests now run as Ginkgo plans (`make test`, `make test-race` and CI, from `.ginkgo/plans.jsonc`), on Ginkgo v2.40.0.
 
 ## 1.47.2
 

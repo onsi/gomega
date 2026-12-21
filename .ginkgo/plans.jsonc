@@ -1,0 +1,44 @@
+// Gomega's test plans; see https://onsi.github.io/ginkgo/#running-plans.
+//   make test       -> ginkgo -plan=test      (everyday)
+//   make test-race  -> ginkgo -plan=race      (everyday, with the race detector)
+//   CI              -> ginkgo -plan=ci        (race, randomized, every safeguard)
+// Run them on a smaller machine with -plan-proc-scale=fit (make does this for you), or set the
+// total with -plan-proc-scale=max-procs:N (make test TEST_PROCS=N).
+{
+  "$schema": "https://raw.githubusercontent.com/onsi/ginkgo/master/docs/schema/plans.v1.json",
+  "plans": {
+    "test": {
+      // The budget make test used to give its two lanes (TEST_PROCS): 16 suits the 36-core
+      // machine this was tuned on.
+      "max-procs": 16,
+      // Run every suite even after one fails: scaled down to a small machine, a failure would
+      // otherwise leave most of the queue NOT RUN.
+      "flags": ["--keep-going"],
+      "run": [
+        // The two long suites first: the queue is strictly ordered.
+        {"packages": ["./internal"], "procs": 6},
+        {"packages": ["./gexec"], "procs": 6},
+        // Everything else, side by side.
+        {"packages": ["./..."], "procs": 2},
+      ],
+    },
+    "race": {
+      "extends": "test",
+      "flags": ["--race"],
+      // ThreadSanitizer sleeps 1s at every process exit so it can report races from goroutines
+      // still running then; Gomega's own specs are what find its races, so skip the sleep locally.
+      // CI keeps it (the ci plan doesn't extend this one).
+      "env": {"GORACE": "atexit_sleep_ms=0"},
+    },
+    "ci": {
+      "extends": "test",
+      // The workflow's flags, plus --fail-on-empty and a --timeout under the job's limit (ginkgo:ci).
+      // --label-filter=!network is carried over as it was; no spec has that label today.
+      "flags": [
+        "--race", "--randomize-all", "--randomize-suites", "--trace",
+        "--fail-on-pending", "--fail-on-empty",
+        "--label-filter=!network", "--timeout=20m",
+      ],
+    },
+  },
+}
