@@ -1208,13 +1208,31 @@ var _ = Describe("Format", func() {
 		})
 
 		Describe("the cost of formatting shared pointers", func() {
-			formatsWithinASecond := func(object any) string {
+			// Wall-clock time is not comparable between machines or loads, so each spec formats a small and a large
+			// version of its object, takes the fastest of several runs of each (interference only adds time), and
+			// checks that the cost per unit of work did not grow with the size: linear cost stays flat, quadratic
+			// cost grows sixteenfold, and 6 sits between the two with room for noise.
+			formatsInLinearTime := func(build func(n int) any, small, large int, work func(n int, output string) int) string {
 				GinkgoHelper()
-				start := time.Now()
-				output := Object(object, 1)
-				Expect(time.Since(start)).Should(BeNumerically("<", time.Second))
+				costPerUnit := func(n int) (float64, string) {
+					GinkgoHelper()
+					object := build(n)
+					fastest := time.Duration(math.MaxInt64)
+					var output string
+					for range 5 {
+						start := time.Now()
+						output = Object(object, 1)
+						fastest = min(fastest, time.Since(start))
+					}
+					return float64(fastest) / float64(work(n, output)), output
+				}
+				smallCost, _ := costPerUnit(small)
+				largeCost, output := costPerUnit(large)
+				Expect(largeCost).Should(BeNumerically("<", 6*smallCost), "formatting at %d costs %.3g ns per unit of work, against %.3g at %d", large, largeCost, smallCost, small)
 				return output
 			}
+			byOutputSize := func(_ int, output string) int { return len(output) }
+			constant := func(int, string) int { return 1 }
 
 			BeforeEach(func() {
 				originalMaxLength := MaxLength
@@ -1228,57 +1246,61 @@ var _ = Describe("Format", func() {
 					Peers []*Peer
 				}
 
-				peers := make([]*Peer, 50)
-				for i := range peers {
-					peers[i] = &Peer{ID: i}
-				}
-				for _, peer := range peers {
-					peer.Peers = peers
-				}
-
-				output := formatsWithinASecond(peers)
-				Expect(strings.Count(output, "ID:")).Should(Equal(50))
+				output := formatsInLinearTime(func(n int) any {
+					peers := make([]*Peer, n)
+					for i := range peers {
+						peers[i] = &Peer{ID: i}
+					}
+					for _, peer := range peers {
+						peer.Peers = peers
+					}
+					return peers
+				}, 20, 320, byOutputSize)
+				Expect(strings.Count(output, "ID:")).Should(Equal(320))
 				Expect(output).Should(ContainSubstring("(cyclic reference)"))
 				Expect(output).Should(ContainSubstring("(shown above)"))
 			})
 
 			It("is linear for many items that each point back to a container holding them all", func() {
-				container := &itemContainer{}
-				for i := range 1000 {
-					container.Items = append(container.Items, &containedItem{ID: i, Container: container})
-				}
-
-				output := formatsWithinASecond(container.Items)
-				Expect(strings.Count(output, "ID:")).Should(Equal(1000))
+				output := formatsInLinearTime(func(n int) any {
+					container := &itemContainer{}
+					for i := range n {
+						container.Items = append(container.Items, &containedItem{ID: i, Container: container})
+					}
+					return container.Items
+				}, 125, 2000, byOutputSize)
+				Expect(strings.Count(output, "ID:")).Should(Equal(2000))
 				Expect(output).Should(ContainSubstring("(cyclic reference)"))
 				Expect(output).Should(ContainSubstring("(shown above)"))
 			})
 
 			It("is linear for a map keyed by items that point back to a shared container", func() {
-				container := &itemContainer{}
-				items := map[*containedItem]int{}
-				for i := range 4000 {
-					item := &containedItem{ID: i, Container: container}
-					container.Items = append(container.Items, item)
-					items[item] = i
-				}
-
-				output := formatsWithinASecond(items)
+				output := formatsInLinearTime(func(n int) any {
+					container := &itemContainer{}
+					items := map[*containedItem]int{}
+					for i := range n {
+						item := &containedItem{ID: i, Container: container}
+						container.Items = append(container.Items, item)
+						items[item] = i
+					}
+					return items
+				}, 250, 4000, byOutputSize)
 				Expect(strings.Count(output, "ID:")).Should(Equal(4000))
 				Expect(output).Should(ContainSubstring("(shown above)"))
 			})
 
 			It("is linear for a map keyed by structs that share one big container", func() {
-				container := &itemContainer{}
-				for i := range 1000 {
-					container.Items = append(container.Items, &containedItem{ID: i})
-				}
-				keys := map[primaryKey]int{}
-				for i := range 4000 {
-					keys[primaryKey{ID: i, Big: container}] = i
-				}
-
-				output := formatsWithinASecond(keys)
+				output := formatsInLinearTime(func(n int) any {
+					container := &itemContainer{}
+					for i := range 1000 {
+						container.Items = append(container.Items, &containedItem{ID: i})
+					}
+					keys := map[primaryKey]int{}
+					for i := range n {
+						keys[primaryKey{ID: i, Big: container}] = i
+					}
+					return keys
+				}, 250, 4000, byOutputSize)
 				Expect(strings.Count(output, "ID:")).Should(Equal(5000))
 				Expect(strings.Count(output, "(shown above)")).Should(Equal(3999))
 			})
@@ -1297,21 +1319,22 @@ var _ = Describe("Format", func() {
 					}
 					return node
 				}
-				root := build(10)
 
-				output := formatsWithinASecond(root)
+				// each level of nesting copies what its children printed, so the work is the output times the depth
+				output := formatsInLinearTime(func(depth int) any { return build(depth) }, 6, 10, func(depth int, output string) int { return len(output) * depth })
 				Expect(strings.Count(output, "Children:")).Should(Equal(1<<11 - 1))
 			})
 
 			It("is linear for many maps keyed by the same pointer to a large array", func() {
-				big := &bigArray{}
-				maps := make([]map[*bigArray]int, 100)
-				for i := range maps {
-					maps[i] = map[*bigArray]int{big: i}
-				}
-
-				output := formatsWithinASecond(maps)
-				Expect(strings.Count(output, "(shown above)")).Should(Equal(99))
+				output := formatsInLinearTime(func(n int) any {
+					big := &bigArray{}
+					maps := make([]map[*bigArray]int, n)
+					for i := range maps {
+						maps[i] = map[*bigArray]int{big: i}
+					}
+					return maps
+				}, 25, 400, byOutputSize)
+				Expect(strings.Count(output, "(shown above)")).Should(Equal(399))
 			})
 
 			It("is fast for NaN keys whose values share deeply nested arrays, however deep they are", func() {
@@ -1319,15 +1342,16 @@ var _ = Describe("Format", func() {
 				MaxDepth = 10
 				DeferCleanup(func() { MaxDepth = originalMaxDepth })
 
-				var shared any = 1
-				for range 40 {
-					shared = [2]any{shared, shared}
-				}
-				m := map[float64]any{}
-				m[math.NaN()] = shared
-				m[math.NaN()] = shared
-
-				output := formatsWithinASecond(m)
+				output := formatsInLinearTime(func(depth int) any {
+					var shared any = 1
+					for range depth {
+						shared = [2]any{shared, shared}
+					}
+					m := map[float64]any{}
+					m[math.NaN()] = shared
+					m[math.NaN()] = shared
+					return m
+				}, 10, 40, constant)
 				Expect(strings.Count(output, "NaN:")).Should(Equal(2))
 				Expect(output).Should(ContainSubstring("..."))
 			})
@@ -1337,15 +1361,16 @@ var _ = Describe("Format", func() {
 				MaxDepth = 10
 				DeferCleanup(func() { MaxDepth = originalMaxDepth })
 
-				var shared any = 1
-				for range 40 {
-					shared = nestedPair{shared, shared}
-				}
-				m := map[float64]any{}
-				m[math.NaN()] = shared
-				m[math.NaN()] = shared
-
-				output := formatsWithinASecond(m)
+				output := formatsInLinearTime(func(depth int) any {
+					var shared any = 1
+					for range depth {
+						shared = nestedPair{shared, shared}
+					}
+					m := map[float64]any{}
+					m[math.NaN()] = shared
+					m[math.NaN()] = shared
+					return m
+				}, 10, 40, constant)
 				Expect(strings.Count(output, "NaN:")).Should(Equal(2))
 				Expect(output).Should(ContainSubstring("..."))
 			})

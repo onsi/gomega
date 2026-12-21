@@ -136,11 +136,13 @@ var _ = Describe("Buffer", func() {
 
 		It("should fast-forward the buffer upon detection", func() {
 			buffer.Write([]byte("abcde"))
+			A := buffer.Detect("abc")
 			select {
-			case <-buffer.Detect("abc"):
+			case <-A:
 			case <-time.After(time.Second):
 				Fail("timed out waiting for detection")
 			}
+			Eventually(A).Should(BeClosed()) // the buffer is fast-forwarded after the send and before the close
 			Expect(buffer).ShouldNot(Say("abc"))
 			Expect(buffer).Should(Say("de"))
 		})

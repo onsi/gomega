@@ -6,6 +6,7 @@
 
 ### Maintenance
 - Gomega's own tests now run as Ginkgo plans (`make test`, `make test-race` and CI, from `.ginkgo/plans.jsonc`), on Ginkgo v2.40.0.
+- gbytes: the spec for `Detect` fast-forwarding the buffer waits for the detection goroutine to finish instead of racing it, and format's specs for the cost of formatting shared pointers compare how the cost grows with size rather than timing against a fixed second, fixing flakes under load.
 
 ## 1.47.2
 
