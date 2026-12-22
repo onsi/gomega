@@ -3,6 +3,12 @@
 ### Features
 
 ### Fixes
+
+### Maintenance
+
+## 1.47.3
+
+### Fixes
 - `HaveExactElements` returns an error when ACTUAL is not an array, slice or `iter.Seq`, instead of panicking on a value such as an `int` or `nil`.  This includes strings, which were compared byte by byte: `Expect("ab").To(HaveExactElements(byte('a'), byte('b')))` used to pass and is now an error, as it already was with `ConsistOf`.  Pass `[]byte(s)` to compare a string's bytes.  Thanks @Mohanad49! (#954, #955)
 
 ### Maintenance
