@@ -79,7 +79,7 @@ Actual may be array/slice/map (and, on Go 1.23+, `iter.Seq`/`iter.Seq2` iterator
 - `ContainElement(element, [&pointer])` — contains a matching element. With a pointer second arg, **extracts** matches into it (scalar for one, slice/map for many).
 - `ContainElements(elements...)` — contains all of the given elements (order-independent; extras allowed). Pass a single slice arg if needed.
 - `ConsistOf(elements...)` — contains **precisely** these elements, order-independent (same length, no extras). vs `ContainElement(s)`: `ConsistOf` also checks length.
-- `HaveExactElements(elements...)` — contains precisely these elements **in order** (array/slice).
+- `HaveExactElements(elements...)` — contains precisely these elements **in order** (array/slice/`iter.Seq`; a string is an error, so pass `[]byte(s)`).
 - `BeElementOf(elements...)` — actual equals one of the given elements (always uses `Equal`).
 - `BeKeyOf(map)` — actual equals one of the map's keys (always uses `Equal`).
 - `HaveEach(element)` — every element matches (errors on empty collection).

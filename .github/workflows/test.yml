@@ -33,7 +33,9 @@ jobs:
         go-version: ${{ matrix.version }}
     - uses: actions/checkout@v7
     - run: go vet ./...
-    - run: go run github.com/onsi/ginkgo/v2/ginkgo -r --randomize-all --randomize-suites --race --trace --fail-on-pending --keep-going --label-filter="!network"
+    # The ci plan in .ginkgo/plans.jsonc, scaled to the runner; a built binary, not `go run`, so a cancelled job's SIGTERM reaches ginkgo.
+    - run: go build -o bin/ginkgo github.com/onsi/ginkgo/v2/ginkgo
+    - run: bin/ginkgo -plan=ci -plan-proc-scale=fit
   lite:
     runs-on: ubuntu-latest
     name: Check the released (lite) tree
