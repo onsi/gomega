@@ -139,6 +139,39 @@ var _ = Describe("HaveField", func() {
 		})
 	})
 
+	Describe("when the field can't be read", func() {
+		type Cover struct {
+			Color string
+			isbn  string
+		}
+		type hardback struct {
+			*Cover
+			Cover2 Cover
+		}
+
+		It("errors for an unexported field", func() {
+			success, err := HaveField("isbn", "123").Match(Cover{isbn: "123"})
+			Ω(success).Should(BeFalse())
+			Ω(err).Should(MatchError(HavePrefix("HaveField can't read unexported field 'isbn' of struct:")))
+
+			success, err = HaveField("Cover2.isbn", "123").Match(hardback{})
+			Ω(success).Should(BeFalse())
+			Ω(err).Should(MatchError(HavePrefix("HaveField can't read unexported field 'isbn' of struct:")))
+
+			success, err = HaveExistingField("isbn").Match(Cover{isbn: "123"})
+			Ω(success).Should(BeFalse())
+			Ω(err).Should(MatchError(HavePrefix("HaveExistingField can't read unexported field 'isbn' of struct:")))
+		})
+
+		It("errors for a field of a nil embedded pointer", func() {
+			Ω(hardback{Cover: &Cover{Color: "red"}}).Should(HaveField("Color", "red"))
+
+			success, err := HaveField("Color", "red").Match(hardback{})
+			Ω(success).Should(BeFalse())
+			Ω(err).Should(MatchError(ContainSubstring("HaveField could not read field 'Color'")))
+		})
+	})
+
 	Describe("Failure Messages", func() {
 		It("renders the underlying matcher failure without caching the object", func() {
 			matcher := HaveField("Title", "Les Mis")
