@@ -157,7 +157,7 @@ func IndexIdentity(index int, _ any) string {
 }
 
 func (m *ElementsMatcher) Match(actual any) (success bool, err error) {
-	if reflect.TypeOf(actual).Kind() != reflect.Slice {
+	if reflect.ValueOf(actual).Kind() != reflect.Slice {
 		return false, fmt.Errorf("%v is type %T, expected slice", actual, actual)
 	}
 

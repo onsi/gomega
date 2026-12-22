@@ -180,6 +180,25 @@ var _ = Describe("Struct", func() {
 		))
 	})
 
+	It("should error when the actual is nil or not a struct", func() {
+		for _, actual := range []any{nil, 3, map[string]string{"A": "a"}} {
+			success, err := MatchAllFields(Fields{"A": Equal("a")}).Match(actual)
+			Expect(success).To(BeFalse())
+			Expect(err).To(MatchError(ContainSubstring("expected struct")))
+		}
+	})
+
+	It("should keep polling while the actual is nil", func() {
+		calls := 0
+		Eventually(func() any {
+			calls++
+			if calls < 3 {
+				return nil
+			}
+			return struct{ A string }{A: "a"}
+		}).Should(MatchAllFields(Fields{"A": Equal("a")}))
+	})
+
 	Describe("failure message heading", func() {
 		var status runnableStatus
 

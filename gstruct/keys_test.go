@@ -99,6 +99,14 @@ var _ = Describe("Map", func() {
 		))
 	})
 
+	It("should error when the actual is nil or not a map", func() {
+		for _, actual := range []any{nil, 3, []string{"A"}} {
+			success, err := MatchAllKeys(Keys{"A": Equal("a")}).Match(actual)
+			Expect(success).To(BeFalse())
+			Expect(err).To(MatchError(ContainSubstring("expected map")))
+		}
+	})
+
 	Describe("failure message heading", func() {
 		It("shows the actual map for MatchKeys", func() {
 			m := MatchKeys(IgnoreExtras, Keys{"A": Equal("x")})

@@ -79,6 +79,14 @@ var _ = Describe("Slice", func() {
 		Expect(allElements).ShouldNot(m, "should run nested matchers")
 	})
 
+	It("should error when the actual is nil or not a slice", func() {
+		for _, actual := range []any{nil, 3, map[string]string{"A": "a"}} {
+			success, err := MatchAllElements(id, Elements{"A": Equal("a")}).Match(actual)
+			Expect(success).To(BeFalse())
+			Expect(err).To(MatchError(ContainSubstring("expected slice")))
+		}
+	})
+
 	Context("with elements that share a key", func() {
 		nonUniqueID := func(element any) string {
 			return element.(string)[0:1]
