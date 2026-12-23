@@ -6,6 +6,12 @@
 
 ### Maintenance
 
+## 1.47.4
+
+### Fixes
+- `gstruct`'s `MatchFields`, `MatchKeys`, `MatchElements` and their variants return their usual wrong-type error instead of panicking when ACTUAL is `nil`, so `Eventually` keeps polling while a value is still `nil`.  Thanks @Mohanad49! (#956, #958)
+- `HaveField` and `HaveExistingField` return an error instead of panicking when the field is unexported, or belongs to an embedded pointer that is `nil`.  Thanks @Mohanad49! (#957, #959)
+
 ## 1.47.3
 
 ### Fixes

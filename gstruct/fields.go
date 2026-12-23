@@ -90,7 +90,7 @@ type FieldsMatcher struct {
 type Fields map[string]types.GomegaMatcher
 
 func (m *FieldsMatcher) Match(actual any) (success bool, err error) {
-	if reflect.TypeOf(actual).Kind() != reflect.Struct {
+	if reflect.ValueOf(actual).Kind() != reflect.Struct {
 		return false, fmt.Errorf("%v is type %T, expected struct", actual, actual)
 	}
 
