@@ -419,11 +419,9 @@ func (g GHTTPWithGomega) RespondWithJSONEncoded(statusCode int, object any, opti
 	data, err := json.Marshal(object)
 	g.gomega.Expect(err).ShouldNot(HaveOccurred())
 
-	var headers http.Header
+	headers := make(http.Header)
 	if len(optionalHeader) == 1 {
-		headers = optionalHeader[0]
-	} else {
-		headers = make(http.Header)
+		copyHeader(optionalHeader[0], headers)
 	}
 	if _, found := headers["Content-Type"]; !found {
 		headers["Content-Type"] = []string{"application/json"}
@@ -445,11 +443,9 @@ func (g GHTTPWithGomega) RespondWithJSONEncodedPtr(statusCode *int, object any, 
 	return func(w http.ResponseWriter, req *http.Request) {
 		data, err := json.Marshal(object)
 		g.gomega.Expect(err).ShouldNot(HaveOccurred())
-		var headers http.Header
+		headers := make(http.Header)
 		if len(optionalHeader) == 1 {
-			headers = optionalHeader[0]
-		} else {
-			headers = make(http.Header)
+			copyHeader(optionalHeader[0], headers)
 		}
 		if _, found := headers["Content-Type"]; !found {
 			headers["Content-Type"] = []string{"application/json"}
@@ -469,11 +465,9 @@ func (g GHTTPWithGomega) RespondWithProto(statusCode int, message protoadapt.Mes
 		data, err := proto.Marshal(protoadapt.MessageV2Of(message))
 		g.gomega.Expect(err).ShouldNot(HaveOccurred())
 
-		var headers http.Header
+		headers := make(http.Header)
 		if len(optionalHeader) == 1 {
-			headers = optionalHeader[0]
-		} else {
-			headers = make(http.Header)
+			copyHeader(optionalHeader[0], headers)
 		}
 		if _, found := headers["Content-Type"]; !found {
 			headers["Content-Type"] = []string{"application/x-protobuf"}
