@@ -1668,6 +1668,38 @@ var _ = Describe("TestServer", func() {
 		})
 	})
 
+	Describe("the headers given to the handlers that set a Content-Type", func() {
+		It("are not changed, so other handlers can use them too", func() {
+			headers := http.Header{"X-Request-Id": []string{"17"}}
+			statusCode, object := http.StatusOK, any("ptr")
+			message := &protobuf.SimpleMessage{Description: proto.String("A description"), Id: proto.Int32(0)}
+			s.RouteToHandler("GET", "/json", RespondWithJSONEncoded(http.StatusOK, "json", headers))
+			s.RouteToHandler("GET", "/ptr", RespondWithJSONEncodedPtr(&statusCode, &object, headers))
+			s.RouteToHandler("GET", "/proto", RespondWithProto(http.StatusOK, message, headers))
+			s.RouteToHandler("GET", "/plain", RespondWith(http.StatusOK, "plain", headers))
+
+			for path, contentType := range map[string]string{
+				"/json":  "application/json",
+				"/ptr":   "application/json",
+				"/proto": "application/x-protobuf",
+				"/plain": "text/plain; charset=utf-8",
+			} {
+				resp, err = http.Get(s.URL() + path)
+				Expect(err).ShouldNot(HaveOccurred())
+				Expect(resp.Header.Get("Content-Type")).Should(Equal(contentType), path)
+				Expect(resp.Header.Get("X-Request-Id")).Should(Equal("17"), path)
+			}
+			Expect(headers).Should(Equal(http.Header{"X-Request-Id": []string{"17"}}))
+		})
+
+		It("can be nil", func() {
+			s.AppendHandlers(RespondWithJSONEncoded(http.StatusOK, "json", nil))
+			resp, err = http.Get(s.URL())
+			Expect(err).ShouldNot(HaveOccurred())
+			Expect(resp.Header.Get("Content-Type")).Should(Equal("application/json"))
+		})
+	})
+
 	Describe("OrderedHandlers", func() {
 		Context("with routed endpoints", func() {
 			It("reproduces issue 742 by responding with sub-handlers in order across successive calls", func() {
