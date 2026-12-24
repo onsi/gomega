@@ -43,6 +43,25 @@ var _ = Describe("MatchXMLMatcher", func() {
 		})
 	})
 
+	It("ignores the whitespace around the root element", func() {
+		Expect("\n<a>text</a>\n").Should(MatchXML("<a>text</a>"))
+		Expect("<a b=\"1\"/>").Should(MatchXML("<a b=\"1\"/>\n"))
+		Expect("<a> text</a>").ShouldNot(MatchXML("<a>text</a>"))
+	})
+
+	It("does not take what follows the root element for a part of it", func() {
+		Expect("<a/><b/>").ShouldNot(MatchXML("<a><b/></a>"))
+		Expect("<a/><!--note-->").ShouldNot(MatchXML("<a><!--note--></a>"))
+		Expect("<a/>text").ShouldNot(MatchXML("<a>text</a>"))
+		Expect("<a/>text").ShouldNot(MatchXML("<a/>"))
+		Expect("<a/><b/>").ShouldNot(MatchXML("<a/>"))
+		Expect("<a/><b/>").Should(MatchXML("<a></a>\n<b></b>"))
+	})
+
+	It("ignores what precedes the root element", func() {
+		Expect("<?xml version=\"1.0\"?><!--note--><a/>").Should(MatchXML("<a/>"))
+	})
+
 	Context("with XML namespaces (https://github.com/onsi/gomega/issues/932)", func() {
 		It("matches documents that bind the same namespace to different prefixes", func() {
 			Expect(`<a xmlns:p="urn:u"><p:b/></a>`).Should(MatchXML(`<a xmlns:q="urn:u"><q:b/></a>`))
