@@ -1692,6 +1692,17 @@ var _ = Describe("TestServer", func() {
 			Expect(headers).Should(Equal(http.Header{"X-Request-Id": []string{"17"}}))
 		})
 
+		It("can be changed after the handler is made", func() {
+			headers := http.Header{}
+			s.AppendHandlers(RespondWithJSONEncoded(http.StatusOK, "json", headers))
+			headers.Set("X-Request-Id", "17")
+
+			resp, err = http.Get(s.URL())
+			Expect(err).ShouldNot(HaveOccurred())
+			Expect(resp.Header.Get("X-Request-Id")).Should(Equal("17"))
+			Expect(resp.Header.Get("Content-Type")).Should(Equal("application/json"))
+		})
+
 		It("can be nil", func() {
 			s.AppendHandlers(RespondWithJSONEncoded(http.StatusOK, "json", nil))
 			resp, err = http.Get(s.URL())

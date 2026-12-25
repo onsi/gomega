@@ -419,14 +419,16 @@ func (g GHTTPWithGomega) RespondWithJSONEncoded(statusCode int, object any, opti
 	data, err := json.Marshal(object)
 	g.gomega.Expect(err).ShouldNot(HaveOccurred())
 
-	headers := make(http.Header)
-	if len(optionalHeader) == 1 {
-		copyHeader(optionalHeader[0], headers)
+	return func(w http.ResponseWriter, req *http.Request) {
+		headers := make(http.Header)
+		if len(optionalHeader) == 1 {
+			copyHeader(optionalHeader[0], headers)
+		}
+		if _, found := headers["Content-Type"]; !found {
+			headers["Content-Type"] = []string{"application/json"}
+		}
+		g.RespondWith(statusCode, string(data), headers)(w, req)
 	}
-	if _, found := headers["Content-Type"]; !found {
-		headers["Content-Type"] = []string{"application/json"}
-	}
-	return g.RespondWith(statusCode, string(data), headers)
 }
 
 /*
