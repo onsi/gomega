@@ -39,6 +39,14 @@ var _ = Describe("MatchYAMLMatcher", func() {
 			Expect("a: 1").ShouldNot(MatchYAML(`{"b":2, "a":1}`))
 		})
 
+		It("should compare timestamps by the instant they represent", func() {
+			Expect("t: 2026-12-26T10:00:00Z").Should(MatchYAML("t: 2026-12-26T10:00:00Z"))
+			Expect("t: 2026-12-26T10:00:00+05:30").Should(MatchYAML("t: 2026-12-26T10:00:00+05:30"))
+			Expect("t: 2026-12-26T10:00:00+05:30").Should(MatchYAML("t: 2026-12-26T04:30:00Z"))
+			Expect("t: 2026-12-26T10:00:00+05:30").ShouldNot(MatchYAML("t: 2026-12-26T10:00:00Z"))
+			Expect("t: 2026-12-26T10:00:00+05:30").ShouldNot(MatchYAML("t: '2026-12-26T10:00:00+05:30'"))
+		})
+
 		It("should work with byte arrays", func() {
 			Expect([]byte("a: 1")).Should(MatchYAML([]byte("a: 1")))
 			Expect("a: 1").Should(MatchYAML([]byte("a: 1")))
