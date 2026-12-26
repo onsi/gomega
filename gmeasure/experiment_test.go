@@ -361,6 +361,22 @@ var _ = Describe("Experiment", func() {
 			Ω(e.String()).Should(Equal(expected))
 		})
 
+		It("wraps names and annotations that are too long for their column without losing any of them", func() {
+			e = gmeasure.NewExperiment("Test Experiment")
+			e.RecordDuration("p99-latency-with-a-warm-cache-and-session-resumption", time.Second, gmeasure.Annotation("https://ci.example.com/builds/123456789/artifacts/profiles/0001-cpu.pprof.gz"))
+
+			expected := strings.Join([]string{
+				"Test Experiment",
+				"Name                                     | N | Min                                      | Median | Mean | StdDev | Max                                     ",
+				"===========================================================================================================================================================",
+				"p99-latency-with-a-warm-cache-and-sessi- | 1 | 1s                                       | 1s     | 1s   | 0s     | 1s                                      ",
+				"on-resumption [duration]                 |   | https://ci.example.com/builds/123456789- |        |      |        | https://ci.example.com/builds/123456789-",
+				"                                         |   | /artifacts/profiles/0001-cpu.pprof.gz    |        |      |        | /artifacts/profiles/0001-cpu.pprof.gz   ",
+				"",
+			}, "\n")
+			Ω(e.String()).Should(Equal(expected))
+		})
+
 		It("can also emit a styled table", func() {
 			expected := strings.Join([]string{
 				"{{bold}}Test Experiment",
