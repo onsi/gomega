@@ -1279,7 +1279,7 @@ It is an error for either `ACTUAL` or `EXPECTED` to be invalid XML.
 Ω(ACTUAL).Should(MatchYAML(EXPECTED))
 ```
 
-Both `ACTUAL` and `EXPECTED` must be a `string`, `[]byte`, a `json.RawMessage` or a `Stringer`.  `MatchYAML` succeeds if both `ACTUAL` and `EXPECTED` are YAML representations of the same object.  This is verified by parsing both `ACTUAL` and `EXPECTED` and then asserting equality on the resulting objects with `reflect.DeepEqual`.  By doing this `MatchYAML` avoids any issues related to white space, formatting, and key-ordering.
+Both `ACTUAL` and `EXPECTED` must be a `string`, `[]byte`, a `json.RawMessage` or a `Stringer`.  `MatchYAML` succeeds if both `ACTUAL` and `EXPECTED` are YAML representations of the same object.  This is verified by parsing both `ACTUAL` and `EXPECTED` and then asserting equality on the resulting objects as `reflect.DeepEqual` does, except that timestamps are compared by the instant they represent: `2026-12-26T10:00:00+05:30` matches `2026-12-26T04:30:00Z`.  By doing this `MatchYAML` avoids any issues related to white space, formatting, and key-ordering.
 
 If `ACTUAL` or `EXPECTED` is a stream of several YAML documents (separated by `---`), every document is compared, in order, and both streams must contain the same number of documents.  Empty documents - such as those produced by a leading or trailing `---` - are ignored.
 
