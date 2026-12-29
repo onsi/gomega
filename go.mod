@@ -1,6 +1,6 @@
 module github.com/onsi/gomega
 
-go 1.26.7
+go 1.26.0
 
 require (
 	github.com/google/go-cmp v0.7.0
