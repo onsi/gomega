@@ -96,6 +96,11 @@ var _ = Describe("Succeed", func() {
 		Ω(failureMessage).Should(HaveSuffix("The function passed to Eventually failed at %s:%d with:\nExpected\n    <bool>: true\nto be false", file, line+3))
 	})
 
+	It("builds failure message for a non-error without panicking", func() {
+		Expect(Succeed().FailureMessage(123)).To(Equal("Expected success, but got an error:\n    <int>: 123"))
+		Expect(Succeed().FailureMessage(nil)).To(Equal("Expected success, but got an error:\n    <nil>: nil"))
+	})
+
 	It("builds negated failure message", func() {
 		actual := Succeed().NegatedFailureMessage(123)
 		Expect(actual).To(Equal("Expected failure, but got no error."))

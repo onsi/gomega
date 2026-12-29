@@ -82,6 +82,18 @@ var _ = Describe("HaveHTTPHeader", func() {
 		})
 	})
 
+	When("the failure messages are asked for an invalid ACTUAL", func() {
+		It("does not panic", func() {
+			var resp *http.Response
+			var recorder *httptest.ResponseRecorder
+			matcher := HaveHTTPHeaderWithValue("bar", "baz")
+			Expect(matcher.FailureMessage(resp)).To(Equal("HaveHTTPHeaderWithValue matcher expects *http.Response or *httptest.ResponseRecorder. Got:\n    <*http.Response | 0x0>: nil"))
+			Expect(matcher.NegatedFailureMessage(resp)).To(Equal("HaveHTTPHeaderWithValue matcher expects *http.Response or *httptest.ResponseRecorder. Got:\n    <*http.Response | 0x0>: nil"))
+			Expect(matcher.FailureMessage(recorder)).To(Equal("HaveHTTPHeaderWithValue matcher expects *http.Response or *httptest.ResponseRecorder. Got:\n    <*httptest.ResponseRecorder | 0x0>: nil"))
+			Expect(matcher.FailureMessage("foo")).To(Equal("HaveHTTPHeaderWithValue matcher expects *http.Response or *httptest.ResponseRecorder. Got:\n    <string>: foo"))
+		})
+	})
+
 	When("EXPECTED VALUE is a matcher", func() {
 		It("can match an HTTP header", func() {
 			resp := &http.Response{}
