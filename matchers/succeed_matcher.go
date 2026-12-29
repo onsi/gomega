@@ -31,7 +31,7 @@ func (matcher *SucceedMatcher) Match(actual any) (success bool, err error) {
 
 func (matcher *SucceedMatcher) FailureMessage(actual any) (message string) {
 	var fgErr formattedGomegaError
-	if errors.As(actual.(error), &fgErr) {
+	if err, ok := actual.(error); ok && errors.As(err, &fgErr) {
 		return fgErr.FormattedGomegaError()
 	}
 	return fmt.Sprintf("Expected success, but got an error:\n%s", format.Object(actual, 1))

@@ -31,12 +31,12 @@ func (matcher *HaveHTTPHeaderWithValueMatcher) Match(actual any) (success bool, 
 func (matcher *HaveHTTPHeaderWithValueMatcher) FailureMessage(actual any) string {
 	headerValue, err := matcher.extractHeader(actual)
 	if err != nil {
-		panic(err) // protected by Match()
+		return err.Error()
 	}
 
 	headerMatcher, err := matcher.getSubMatcher()
 	if err != nil {
-		panic(err) // protected by Match()
+		return err.Error()
 	}
 
 	diff := format.IndentString(headerMatcher.FailureMessage(headerValue), 1)
@@ -46,12 +46,12 @@ func (matcher *HaveHTTPHeaderWithValueMatcher) FailureMessage(actual any) string
 func (matcher *HaveHTTPHeaderWithValueMatcher) NegatedFailureMessage(actual any) (message string) {
 	headerValue, err := matcher.extractHeader(actual)
 	if err != nil {
-		panic(err) // protected by Match()
+		return err.Error()
 	}
 
 	headerMatcher, err := matcher.getSubMatcher()
 	if err != nil {
-		panic(err) // protected by Match()
+		return err.Error()
 	}
 
 	diff := format.IndentString(headerMatcher.NegatedFailureMessage(headerValue), 1)
