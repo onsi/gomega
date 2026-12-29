@@ -9,7 +9,7 @@ deps:
 deps-check:
 	scripts/deps.sh check
 
-# Set the go directive to the oldest supported Go minor (at the lowest patch the dependencies need), update all dependencies and GitHub Actions.
+# Set the go directive to 1.N.0, the first patch of the oldest supported Go minor, update all dependencies and GitHub Actions.
 deps-update:
 	scripts/deps.sh update
 
