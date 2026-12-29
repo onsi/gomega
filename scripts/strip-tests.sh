@@ -17,6 +17,9 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 # -not -path rather than -prune: GNU find's -delete implies -depth, which -prune cannot be used with.
 echo "deleting $(find . -name '*_test.go' -not -path './.git/*' -print | wc -l | tr -d ' ') _test.go files"
 find . -name '*_test.go' -not -path './.git/*' -delete
+# Ginkgo can need a newer Go patch release than Gomega does, and tidy only ever raises the go directive.
+# Ginkgo goes first, or tidy raises the directive to what Ginkgo needs before dropping it.
+go mod edit -droprequire=github.com/onsi/ginkgo/v2 -go="$(sed -nE 's/^go ([0-9]+\.[0-9]+).*/\1/p' go.mod).0"
 go mod tidy
 # The whole point: the released module must build, and must not require Ginkgo.
 go build ./...
