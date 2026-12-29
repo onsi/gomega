@@ -23,7 +23,7 @@ The weekly run: `make deps`, review the diff, commit (add a `### Maintenance` en
 
 There is one exit-code contract.  `make deps` runs `scripts/deps.sh all`: update (a failure stops the run), then check, then the gates, and it always shows the check and gate results.  It exits non-zero if any of the three failed, so a zero exit means everything passed.  A lookup that fails never reads as clean: a missing or unauthenticated `gh`, a `gh api` failure such as a rate limit, a latest release tag that is not `vN`, or `govulncheck` failing to run are all reported as needing attention.  `DEPS_SKIP_ACTIONS=1` skips the GitHub Actions section on purpose, with a note.
 
-Modules held in `HELD` in `scripts/deps.sh`, and the "can drop the hold" reports, need a decision each week: keep the hold, or drop it and update.
+Modules held in `HELD` in `scripts/deps.sh`, and the "can drop the hold" reports, need a decision each week: keep the hold, or drop it and update.  So does a "can move the hold" report, which names the newest release that fits `go 1.N.0` when the latest doesn't: keep the hold, or raise its version in `HELD`.
 
 If you're a committer, check out RELEASING.md to learn how to cut a release.
 
