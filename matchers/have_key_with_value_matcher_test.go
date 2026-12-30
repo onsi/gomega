@@ -140,6 +140,19 @@ var _ = Describe("HaveKeyWithValue", func() {
 			})
 		})
 
+		When("the expected key is not comparable", func() {
+			It("reports the failure without panicking (https://github.com/onsi/gomega/issues/970)", func() {
+				rows := func(yield func([]byte, int) bool) {
+					yield([]byte("row"), 3)
+				}
+				matcher := HaveKeyWithValue([]byte("row"), 4)
+				success, err := matcher.Match(rows)
+				Expect(success).Should(BeFalse())
+				Expect(err).ShouldNot(HaveOccurred())
+				Expect(matcher.FailureMessage(rows)).Should(ContainSubstring("{[]byte{0x72, 0x6f, 0x77}: 4}"))
+			})
+		})
+
 		When("the passed in key or value is actually a matcher", func() {
 			It("should pass each element through the matcher", func() {
 				Expect(universalMapIter2).Should(HaveKeyWithValue(ContainSubstring("oo"), BeNumerically("<", 1)))
