@@ -4,6 +4,7 @@
 
 ### Fixes
 - A failing `HaveKeyWithValue` whose expected key can't be a map key, such as a `[]byte`, now reports the failure instead of panicking, and a failing negated `HaveKeyWithValue` now shows the value as well as the key.  Thanks @AlekseyKanaev and @ump45nose! (#970, #971)
+- The failure messages of `HaveHTTPHeaderWithValue` and `Succeed` no longer panic for an actual of the wrong type.  This only shows when code calls `FailureMessage` directly, such as a custom matcher wrapping one of them.  Thanks @baimocn! (#969)
 
 ### Maintenance
 

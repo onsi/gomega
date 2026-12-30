@@ -97,7 +97,7 @@ var _ = Describe("Succeed", func() {
 	})
 
 	It("builds failure message for a non-error without panicking", func() {
-		Expect(Succeed().FailureMessage(123)).To(Equal("Expected success, but got an error:\n    <int>: 123"))
+		Expect(Succeed().FailureMessage(123)).To(Equal("Expected an error-type.  Got:\n    <int>: 123"))
 		Expect(Succeed().FailureMessage(nil)).To(Equal("Expected success, but got an error:\n    <nil>: nil"))
 	})
 
