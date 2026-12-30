@@ -80,6 +80,10 @@ func (matcher *HaveKeyWithValueMatcher) FailureMessage(actual any) (message stri
 		str += " matching"
 	}
 
+	if matcher.Key != nil && !reflect.TypeOf(matcher.Key).Comparable() {
+		return fmt.Sprintf("Expected\n%s\n%s\n    {%#v: %#v}", format.Object(actual, 1), str, matcher.Key, matcher.Value)
+	}
+
 	expect := make(map[any]any, 1)
 	expect[matcher.Key] = matcher.Value
 	return format.Message(actual, str, expect)
