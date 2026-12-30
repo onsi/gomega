@@ -3,6 +3,8 @@ package matchers_test
 import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/format"
+	"github.com/onsi/gomega/gcustom"
 	. "github.com/onsi/gomega/matchers"
 	"github.com/onsi/gomega/matchers/internal/miter"
 )
@@ -111,6 +113,99 @@ var _ = Describe("HaveKeyWithValue", func() {
 		})
 	})
 
+	Describe("failure messages", func() {
+		var actual map[string]int
+
+		BeforeEach(func() {
+			actual = map[string]int{"foo": 2}
+		})
+
+		When("the expected key is not comparable", func() {
+			It("reports the failure without panicking (https://github.com/onsi/gomega/issues/970)", func() {
+				matcher := HaveKeyWithValue([]byte{'r', 'o', 'w'}, 4)
+				success, err := matcher.Match(actual)
+				Expect(success).Should(BeFalse())
+				Expect(err).ShouldNot(HaveOccurred())
+				Expect(matcher.FailureMessage(actual)).Should(Equal(`Expected
+    <map[string]int | len:1>: {"foo": 2}
+to have key
+    <[]uint8 | len:3, cap:3>: "row"
+with value
+    <int>: 4`))
+			})
+
+			It("looks at the key's value, not only at its type", func() {
+				matcher := HaveKeyWithValue(struct{ X any }{[]int{1}}, 4)
+				Expect(matcher.FailureMessage(actual)).Should(Equal(`Expected
+    <map[string]int | len:1>: {"foo": 2}
+to have key
+    <struct { X interface {} }>: {
+        X: <[]int | len:1, cap:1>[1],
+    }
+with value
+    <int>: 4`))
+			})
+
+			It("looks at the key's type, not only at its value", func() {
+				matcher := HaveKeyWithValue([0]struct{ F []int }{}, 4)
+				Expect(matcher.FailureMessage(actual)).Should(Equal(`Expected
+    <map[string]int | len:1>: {"foo": 2}
+to have key
+    <[0]struct { F []int }>: []
+with value
+    <int>: 4`))
+			})
+
+			It("says so when the value is a matcher", func() {
+				value := BeNumerically(">", 3)
+				matcher := HaveKeyWithValue([]byte{'r', 'o', 'w'}, value)
+				Expect(matcher.FailureMessage(actual)).Should(Equal(`Expected
+    <map[string]int | len:1>: {"foo": 2}
+to have key
+    <[]uint8 | len:3, cap:3>: "row"
+with value matching
+` + format.Object(value, 1)))
+			})
+
+			It("says so when the key is a matcher", func() {
+				key := gcustom.MakeMatcher(func(string) (bool, error) { return false, nil })
+				matcher := HaveKeyWithValue(key, 4)
+				Expect(matcher.FailureMessage(actual)).Should(Equal(`Expected
+    <map[string]int | len:1>: {"foo": 2}
+to have key matching
+` + format.Object(key, 1) + `
+with value
+    <int>: 4`))
+			})
+		})
+
+		When("the expected key is comparable", func() {
+			It("shows the key and value as a map", func() {
+				Expect(HaveKeyWithValue("foo", 1).FailureMessage(actual)).Should(Equal(`Expected
+    <map[string]int | len:1>: {"foo": 2}
+to have {key: value}
+    <map[interface {}]interface {} | len:1>: {
+        <string>"foo": <int>1,
+    }`))
+				Expect(HaveKeyWithValue(nil, 1).FailureMessage(actual)).Should(Equal(`Expected
+    <map[string]int | len:1>: {"foo": 2}
+to have {key: value}
+    <map[interface {}]interface {} | len:1>: {nil: <int>1}`))
+			})
+		})
+
+		When("negated", func() {
+			It("shows both the key and the value", func() {
+				Expect(HaveKeyWithValue("foo", 2).NegatedFailureMessage(actual)).Should(Equal(`Expected
+    <map[string]int | len:1>: {"foo": 2}
+not to have key
+    <string>: foo
+or that key's value not be
+    <int>: 2`))
+			})
+		})
+	})
+
 	Context("iterators", func() {
 		BeforeEach(func() {
 			if !miter.HasIterators() {
@@ -141,15 +236,21 @@ var _ = Describe("HaveKeyWithValue", func() {
 		})
 
 		When("the expected key is not comparable", func() {
-			It("reports the failure without panicking (https://github.com/onsi/gomega/issues/970)", func() {
+			It("matches the key and reports the value that differs", func() {
 				rows := func(yield func([]byte, int) bool) {
 					yield([]byte("row"), 3)
 				}
-				matcher := HaveKeyWithValue([]byte("row"), 4)
+				Expect(rows).Should(HaveKeyWithValue([]byte{'r', 'o', 'w'}, 3))
+
+				matcher := HaveKeyWithValue([]byte{'r', 'o', 'w'}, 4)
 				success, err := matcher.Match(rows)
 				Expect(success).Should(BeFalse())
 				Expect(err).ShouldNot(HaveOccurred())
-				Expect(matcher.FailureMessage(rows)).Should(ContainSubstring("{[]byte{0x72, 0x6f, 0x77}: 4}"))
+				Expect(matcher.FailureMessage(rows)).Should(HaveSuffix(`
+to have key
+    <[]uint8 | len:3, cap:3>: "row"
+with value
+    <int>: 4`))
 			})
 		})
 

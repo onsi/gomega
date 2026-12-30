@@ -3,6 +3,7 @@
 ### Features
 
 ### Fixes
+- A failing `HaveKeyWithValue` whose expected key can't be a map key, such as a `[]byte`, now reports the failure instead of panicking, and a failing negated `HaveKeyWithValue` now shows the value as well as the key.  Thanks @AlekseyKanaev and @ump45nose! (#970, #971)
 
 ### Maintenance
 

@@ -80,8 +80,19 @@ func (matcher *HaveKeyWithValueMatcher) FailureMessage(actual any) (message stri
 		str += " matching"
 	}
 
-	if matcher.Key != nil && !reflect.TypeOf(matcher.Key).Comparable() {
-		return fmt.Sprintf("Expected\n%s\n%s\n    {%#v: %#v}", format.Object(actual, 1), str, matcher.Key, matcher.Value)
+	// a map cannot hold a key unless both its type and its value are comparable
+	if matcher.Key != nil && !(reflect.TypeOf(matcher.Key).Comparable() && reflect.ValueOf(matcher.Key).Comparable()) {
+		kStr := "to have key"
+		if _, ok := matcher.Key.(omegaMatcher); ok {
+			kStr = "to have key matching"
+		}
+
+		vStr := "with value"
+		if _, ok := matcher.Value.(omegaMatcher); ok {
+			vStr = "with value matching"
+		}
+
+		return format.Message(actual, kStr, matcher.Key) + "\n" + vStr + "\n" + format.Object(matcher.Value, 1)
 	}
 
 	expect := make(map[any]any, 1)
@@ -100,5 +111,5 @@ func (matcher *HaveKeyWithValueMatcher) NegatedFailureMessage(actual any) (messa
 		vStr = "or to have that key's value not matching"
 	}
 
-	return format.Message(actual, kStr, matcher.Key, vStr, matcher.Value)
+	return format.Message(actual, kStr, matcher.Key) + "\n" + vStr + "\n" + format.Object(matcher.Value, 1)
 }
