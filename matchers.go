@@ -135,6 +135,12 @@ func Succeed() types.GomegaMatcher {
 // the function is passed err and matches if the return value is true.  The description is required to allow Gomega
 // to print a useful error message.
 //
+// The function may instead take a concrete error type, or an interface that extends error:
+//
+//	Expect(err).To(MatchError(func(e *NotFoundErr) bool { return e.Name == "config.yaml" }, "config.yaml is missing"))
+//
+// it is then passed the first error of that type that errors.As finds in err, and does not match if there is none.
+//
 // It is an error for err to be nil or an object that does not implement the
 // Error interface
 //
