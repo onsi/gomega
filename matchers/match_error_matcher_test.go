@@ -115,6 +115,21 @@ var _ = Describe("MatchErrorMatcher", func() {
 			})
 		})
 
+		When("passed a function that takes a concrete error type and returns bool", func() {
+			var IsFooComplexError = func(err *ComplexError) bool {
+				return err.Key == "foo"
+			}
+
+			It("matches a wrapped error of that type", func() {
+				Ω(fmt.Errorf("wrapped: %w", &ComplexError{Key: "foo"})).Should(MatchError(IsFooComplexError, "FooComplexError"))
+				Ω(&ComplexError{Key: "bar"}).ShouldNot(MatchError(IsFooComplexError, "FooComplexError"))
+			})
+
+			It("does not match, rather than panicking, when the error is of another type", func() {
+				Ω(errors.New("foo")).ShouldNot(MatchError(IsFooComplexError, "FooComplexError"))
+			})
+		})
+
 		It("should fail when passed anything else", func() {
 			actualErr := errors.New("an error")
 			_, err := (&MatchErrorMatcher{
