@@ -54,7 +54,15 @@ func (matcher *MatchErrorMatcher) Match(actual any) (success bool, err error) {
 			return false, fmt.Errorf("MatchError requires an additional description when passed a function")
 		}
 		matcher.isFunc = true
-		return v.Call([]reflect.Value{reflect.ValueOf(actualErr)})[0].Bool(), nil
+		// The function may take a concrete error type, or an interface
+		// extending error, rather than error itself. Extract the first
+		// error in the chain of that type, as errors.As does; if there
+		// is none, the function cannot match.
+		target := reflect.New(t.In(0))
+		if !errors.As(actualErr, target.Interface()) {
+			return false, nil
+		}
+		return v.Call([]reflect.Value{target.Elem()})[0].Bool(), nil
 	}
 
 	var subMatcher omegaMatcher
