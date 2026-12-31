@@ -179,5 +179,24 @@ var _ = Describe("BeAssignableToErrorMatcher", func() {
 			Expect(failures).To(HaveLen(1))
 			Expect(failures[0]).To(ContainSubstring("BeAssignableToError expects a non-nil pointer to a type implementing error or to an interface"))
 		})
+
+		It("does not panic when formatting failure messages for an invalid target", func() {
+			actual := errors.New("boom")
+
+			for _, tc := range []struct {
+				target any
+				want   string
+			}{
+				{target: nil, want: "<nil>"},
+				{target: notFoundErr{}, want: "matchers_test.notFoundErr"},
+			} {
+				matcher := &BeAssignableToErrorMatcher{Target: tc.target}
+
+				Expect(func() {
+					Expect(matcher.FailureMessage(actual)).To(ContainSubstring(tc.want))
+					Expect(matcher.NegatedFailureMessage(actual)).To(ContainSubstring(tc.want))
+				}).NotTo(Panic())
+			}
+		})
 	})
 })
