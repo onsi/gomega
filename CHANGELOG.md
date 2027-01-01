@@ -3,6 +3,12 @@
 ### Features
 
 ### Fixes
+
+### Maintenance
+
+## 1.47.8
+
+### Fixes
 - A failing `HaveKeyWithValue` whose expected key can't be a map key, such as a `[]byte`, now reports the failure instead of panicking, and a failing negated `HaveKeyWithValue` now shows the value as well as the key.  Thanks @AlekseyKanaev and @ump45nose! (#970, #971)
 - The failure messages of `HaveHTTPHeaderWithValue` and `Succeed` no longer panic for an actual of the wrong type.  This only showed when code called `FailureMessage` directly, such as a custom matcher wrapping one of them, or put one in `gstruct`'s `PointTo`.  Thanks @baimocn! (#969)
 - `MatchError` no longer panics when its function takes a concrete error type, such as `func(*MyError) bool`, and the actual error wraps that type or is of another one.  The function is passed the first error of its type that `errors.As` finds, and `MatchError` doesn't match if there is none.  Thanks @baimocn! (#972)
@@ -17,8 +23,6 @@
 - When the function passed to `Consistently` or `Eventually` started returning an error, Gomega used to run the matcher again on the last value the function had returned.  The failure could then say that `the matcher was not satisfied` when it had been, with messages such as `Expected 1 to equal 1`, or, for `Receive`, because the value was already off the channel.  It now reports what the matcher made of that value the first time, without running it again.
 - A failing `NotTo` with `gstruct`'s `PointTo`, as in `Expect(&i).NotTo(PointTo(Equal(1)))`, used to show the pointer, such as `<*int | 0x...>: 1`.  It now shows the value pointed to, `<int>: 1`.
 - After a matcher returned `TryAgainAfter`, `Consistently` used to ignore the errors that the function returned on the polls that followed, and passed if the function recovered in time.  It now fails on the first such error, so a test that used to pass may now fail.  `Eventually` used to keep waiting for the matcher's `TryAgainAfter` duration between polls while the function returned errors, and now goes back to its polling interval.  Such an error now also restarts the count of `MustPassRepeatedly`.
-
-### Maintenance
 
 ## 1.47.7
 
