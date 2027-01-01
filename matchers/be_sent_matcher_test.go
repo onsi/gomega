@@ -87,6 +87,49 @@ var _ = Describe("BeSent", func() {
 		})
 	})
 
+	When("passed nil", func() {
+		It("should send nil to channels with nillable element types", func() {
+			cPtr := make(chan *int, 1)
+			Expect(cPtr).Should(BeSent(nil))
+			Expect(<-cPtr).Should(BeNil())
+
+			cErr := make(chan error, 1)
+			Expect(cErr).Should(BeSent(nil))
+			Expect(<-cErr).Should(BeNil())
+
+			cAny := make(chan any, 1)
+			Expect(cAny).Should(BeSent(nil))
+			Expect(<-cAny).Should(BeNil())
+
+			cSlice := make(chan []byte, 1)
+			Expect(cSlice).Should(BeSent(nil))
+			Expect(<-cSlice).Should(BeNil())
+
+			cMap := make(chan map[string]int, 1)
+			Expect(cMap).Should(BeSent(nil))
+			Expect(<-cMap).Should(BeNil())
+
+			cFunc := make(chan func(), 1)
+			Expect(cFunc).Should(BeSent(nil))
+			Expect(<-cFunc).Should(BeNil())
+
+			cChan := make(chan chan int, 1)
+			Expect(cChan).Should(BeSent(nil))
+			Expect(<-cChan).Should(BeNil())
+		})
+
+		It("should error for channels with non-nillable element types", func() {
+			success, err := (&BeSentMatcher{Arg: nil}).Match(make(chan int, 1))
+			Expect(success).Should(BeFalse())
+			Expect(err).Should(HaveOccurred())
+			Expect(err.Error()).Should(ContainSubstring("The types don't match."))
+
+			success, err = (&BeSentMatcher{Arg: nil}).Match(make(chan struct{}, 1))
+			Expect(success).Should(BeFalse())
+			Expect(err).Should(HaveOccurred())
+		})
+	})
+
 	When("passed a receive-only channel", func() {
 		It("should error", func() {
 			var c <-chan string
