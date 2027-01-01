@@ -346,4 +346,31 @@ var _ = Describe("ReceiveMatcher", func() {
 			Expect(failures).Should(HaveLen(1))
 		})
 	})
+
+	When("passed a typed nil result pointer", func() {
+		It("should return an error instead of panicking", func() {
+			channel := make(chan int, 1)
+			channel <- 1
+			var target *int
+			success, err := (&ReceiveMatcher{Args: []any{target}}).Match(channel)
+			Expect(success).Should(BeFalse())
+			Expect(err).Should(HaveOccurred())
+
+			empty := make(chan int)
+			success, err = (&ReceiveMatcher{Args: []any{target}}).Match(empty)
+			Expect(success).Should(BeFalse())
+			Expect(err).Should(HaveOccurred())
+		})
+	})
+
+	When("receiving a nil interface value into a non-interface pointer", func() {
+		It("should return an error instead of panicking", func() {
+			channel := make(chan any, 1)
+			channel <- nil
+			var target int
+			success, err := (&ReceiveMatcher{Args: []any{&target}}).Match(channel)
+			Expect(success).Should(BeFalse())
+			Expect(err).Should(HaveOccurred())
+		})
+	})
 })
