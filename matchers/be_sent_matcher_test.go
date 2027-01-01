@@ -120,7 +120,7 @@ var _ = Describe("BeSent", func() {
 
 			cUnsafe := make(chan unsafe.Pointer, 1)
 			Expect(cUnsafe).Should(BeSent(nil))
-			Expect(<-cUnsafe).Should(BeZero())
+			Expect(<-cUnsafe).Should(BeNil())
 		})
 
 		It("should error for channels with non-nillable element types", func() {

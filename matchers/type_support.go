@@ -219,7 +219,7 @@ func isNil(a any) bool {
 	}
 
 	switch reflect.TypeOf(a).Kind() {
-	case reflect.Chan, reflect.Func, reflect.Interface, reflect.Map, reflect.Ptr, reflect.Slice:
+	case reflect.Chan, reflect.Func, reflect.Interface, reflect.Map, reflect.Ptr, reflect.Slice, reflect.UnsafePointer:
 		return reflect.ValueOf(a).IsNil()
 	}
 
