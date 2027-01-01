@@ -508,6 +508,8 @@ func (assertion *AsyncAssertion) match(matcher types.GomegaMatcher, desiredMatch
 				// matches and matcherErr come from the poll that returned lastValidActual.  The matcher isn't run again: it may answer differently, and what it remembers for its failure message is from that poll.
 				if matcherErr == nil && matches == desiredMatch {
 					message += "\nThe matcher was satisfied then."
+				} else if signal, ok := AsPollingSignalError(matcherErr); ok && signal.IsTryAgainAfter() {
+					message += "\nThe matcher was not satisfied then: " + renderError("", matcherErr)
 				} else {
 					message += fmt.Sprintf("\nYet, %s failed because ", assertion.asyncType)
 					if matcherErr != nil {
@@ -548,24 +550,27 @@ func (assertion *AsyncAssertion) match(matcher types.GomegaMatcher, desiredMatch
 		var nextPoll <-chan time.Time = nil
 		var isTryAgainAfterError = false
 
-		for _, err := range []error{actualErr, matcherErr} {
-			if pollingSignalErr, ok := AsPollingSignalError(err); ok {
-				if pollingSignalErr.IsStopTrying() {
-					if pollingSignalErr.IsSuccessful() {
-						if assertion.asyncType == AsyncAssertionTypeEventually {
-							fail("Told to stop trying (and ignoring call to Successfully(), as it is only relevant with Consistently)")
-						} else {
-							return true // early escape hatch for Consistently
-						}
+		// After an actualErr, matcherErr is left from an earlier poll, for the failure message: only a signal from this poll counts.
+		pollErr := actualErr
+		if pollErr == nil {
+			pollErr = matcherErr
+		}
+		if pollingSignalErr, ok := AsPollingSignalError(pollErr); ok {
+			if pollingSignalErr.IsStopTrying() {
+				if pollingSignalErr.IsSuccessful() {
+					if assertion.asyncType == AsyncAssertionTypeEventually {
+						fail("Told to stop trying (and ignoring call to Successfully(), as it is only relevant with Consistently)")
 					} else {
-						fail("Told to stop trying")
+						return true // early escape hatch for Consistently
 					}
-					return false
+				} else {
+					fail("Told to stop trying")
 				}
-				if pollingSignalErr.IsTryAgainAfter() {
-					nextPoll = time.After(pollingSignalErr.TryAgainDuration())
-					isTryAgainAfterError = true
-				}
+				return false
+			}
+			if pollingSignalErr.IsTryAgainAfter() {
+				nextPoll = time.After(pollingSignalErr.TryAgainDuration())
+				isTryAgainAfterError = true
 			}
 		}
 

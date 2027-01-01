@@ -16,6 +16,7 @@
 - `BeNil()` used to fail for a `nil` `unsafe.Pointer`.  It now succeeds, so `NotTo(BeNil())`, which used to pass for one, now fails.
 - When the function passed to `Consistently` or `Eventually` started returning an error, Gomega used to run the matcher again on the last value the function had returned.  The failure could then say that `the matcher was not satisfied` when it had been, with messages such as `Expected 1 to equal 1`, or, for `Receive`, because the value was already off the channel.  It now reports what the matcher made of that value the first time, without running it again.
 - A failing `NotTo` with `gstruct`'s `PointTo`, as in `Expect(&i).NotTo(PointTo(Equal(1)))`, used to show the pointer, such as `<*int | 0x...>: 1`.  It now shows the value pointed to, `<int>: 1`.
+- After a matcher returned `TryAgainAfter`, `Consistently` used to ignore the errors that the function returned on the polls that followed, and passed if the function recovered in time.  It now fails on the first such error, so a test that used to pass may now fail.  `Eventually` used to keep waiting for the matcher's `TryAgainAfter` duration between polls while the function returned errors, and now goes back to its polling interval.  Such an error now also restarts the count of `MustPassRepeatedly`.
 
 ### Maintenance
 

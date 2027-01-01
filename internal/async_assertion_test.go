@@ -1710,6 +1710,28 @@ sprocket:
 			})
 		})
 
+		Context("and the function returns an error on the poll after the matcher asked to try again", func() {
+			It("goes back to the polling interval", func() {
+				Eventually(func() (int, error) {
+					times = append(times, time.Since(t))
+					t = time.Now()
+					i += 1
+					if i == 2 {
+						return i, errors.New("boom")
+					}
+					return i, nil
+				}).ProbeEvery(time.Millisecond * 10).WithTimeout(time.Second * 5).Should(QuickMatcher(func(actual any) (bool, error) {
+					if actual.(int) == 1 {
+						return false, TryAgainAfter(time.Millisecond * 500)
+					}
+					return true, nil
+				}))
+				Ω(times).Should(HaveLen(3))
+				Ω(times[1]).Should(BeNumerically(">=", time.Millisecond*500))
+				Ω(times[2]).Should(BeNumerically("<", time.Millisecond*400))
+			})
+		})
+
 		Context("and the assertion timesout while waiting", func() {
 			It("fails with a timeout and emits the try again after error", func() {
 				ig.G.Eventually(func() (int, error) {
@@ -1769,6 +1791,23 @@ sprocket:
 				Ω(times[2]).Should(BeNumerically("~", time.Millisecond*10, time.Millisecond*10))
 				Ω(ig.FailureMessage).Should(ContainSubstring("Timed out while waiting on TryAgainAfter after"))
 				Ω(ig.FailureMessage).Should(ContainSubstring("told to try again after 10s: bam"))
+			})
+
+			It("fails as soon as the function returns an error, even if the matcher had asked to try again on the previous poll", func() {
+				ig.G.Consistently(func() (int, error) {
+					i += 1
+					if i > 1 {
+						return i, errors.New("boom")
+					}
+					return i, nil
+				}).ProbeEvery(time.Millisecond * 10).WithTimeout(time.Second).Should(QuickMatcher(func(actual any) (bool, error) {
+					return false, TryAgainAfter(time.Millisecond * 20)
+				}))
+				Ω(i).Should(Equal(2))
+				Ω(ig.FailureMessage).Should(HavePrefix("Failed after"))
+				Ω(ig.FailureMessage).Should(ContainSubstring("The function passed to Consistently returned the following error:"))
+				Ω(ig.FailureMessage).Should(ContainSubstring("boom"))
+				Ω(ig.FailureMessage).Should(HaveSuffix("At one point, however, the function did return successfully.\nThe matcher was not satisfied then: told to try again after 20ms"))
 			})
 		})
 	})
@@ -2038,7 +2077,7 @@ sprocket:
 							calls += 1
 							return false, TryAgainAfter(time.Millisecond)
 						}))
-						expectFailure("Told to stop trying", "bam\nAt one point, however, the function did return successfully.\nYet, Eventually failed because told to try again after 1ms")
+						expectFailure("Told to stop trying", "bam\nAt one point, however, the function did return successfully.\nThe matcher was not satisfied then: told to try again after 1ms")
 						Ω(calls).Should(Equal(1))
 					})
 
