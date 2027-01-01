@@ -84,6 +84,16 @@ var _ = Describe("ContainElement", func() {
 				MatchError(MatchRegexp(`expects a non-nil pointer.+ Got\n +<nil>: nil`)))
 		})
 
+		It("rejects a typed nil result pointer", func() {
+			var scalar *string
+			Expect(ContainElement("foo", scalar).Match([]string{"foo"})).Error().To(
+				MatchError(MatchRegexp(`expects a non-nil pointer.+ Got\n +<\*string \| 0x0>: nil`)))
+
+			var slice *[]string
+			Expect(ContainElement("foo", slice).Match([]string{"foo"})).Error().To(
+				MatchError(MatchRegexp(`expects a non-nil pointer.+ Got\n +<\*\[\]string \| 0x0>: nil`)))
+		})
+
 		It("rejects multiple result args", func() {
 			Expect(ContainElement("foo", 42, 43).Match([]string{"foo"})).Error().To(
 				MatchError(MatchRegexp(`expects at most a single optional pointer`)))
