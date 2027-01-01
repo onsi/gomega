@@ -47,9 +47,9 @@ func (matcher *MatchErrorMatcher) Match(actual any) (success bool, err error) {
 	}
 
 	v := reflect.ValueOf(expected)
-	t := v.Type()
+	t := reflect.TypeOf(expected)
 	errorInterface := reflect.TypeOf((*error)(nil)).Elem()
-	if t.Kind() == reflect.Func && t.NumIn() == 1 && t.In(0).Implements(errorInterface) && t.NumOut() == 1 && t.Out(0).Kind() == reflect.Bool {
+	if t != nil && t.Kind() == reflect.Func && t.NumIn() == 1 && t.In(0).Implements(errorInterface) && t.NumOut() == 1 && t.Out(0).Kind() == reflect.Bool {
 		if len(matcher.FuncErrDescription) == 0 {
 			return false, fmt.Errorf("MatchError requires an additional description when passed a function")
 		}

@@ -2,6 +2,7 @@ package matchers_test
 
 import (
 	"time"
+	"unsafe"
 
 	. "github.com/onsi/gomega/matchers"
 
@@ -116,6 +117,10 @@ var _ = Describe("BeSent", func() {
 			cChan := make(chan chan int, 1)
 			Expect(cChan).Should(BeSent(nil))
 			Expect(<-cChan).Should(BeNil())
+
+			cUnsafe := make(chan unsafe.Pointer, 1)
+			Expect(cUnsafe).Should(BeSent(nil))
+			Expect(<-cUnsafe).Should(BeZero())
 		})
 
 		It("should error for channels with non-nillable element types", func() {

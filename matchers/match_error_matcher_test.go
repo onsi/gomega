@@ -164,6 +164,25 @@ var _ = Describe("MatchErrorMatcher", func() {
 		})
 	})
 
+	When("the expected value is nil", func() {
+		It("should error, with or without a description, rather than panic", func() {
+			failures := InterceptGomegaFailures(func() {
+				Expect(errors.New("foo")).To(MatchError(nil))
+				Expect(errors.New("foo")).ToNot(MatchError(nil))
+				Expect(errors.New("foo")).To(MatchError(nil, "description"))
+			})
+			message := "MatchError must be passed an error, a string, or a Matcher that can match on strings. Got:\n    <nil>: nil"
+			Expect(failures).To(HaveExactElements(message, message, message))
+		})
+
+		It("should say that it got no error when the actual value is nil too", func() {
+			failures := InterceptGomegaFailures(func() {
+				Expect(nil).To(MatchError(nil))
+			})
+			Expect(failures).To(ConsistOf("Expected an error, got nil"))
+		})
+	})
+
 	When("passed nil", func() {
 		It("should fail", func() {
 			_, err := (&MatchErrorMatcher{

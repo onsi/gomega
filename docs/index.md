@@ -1144,6 +1144,8 @@ attempts to send `VALUE` to the channel `ACTUAL` without blocking.  It succeeds 
 
 `ACTUAL` must be a channel (and cannot be a receive-only channel) that can be sent the type of the `VALUE` passed into `BeSent` -- anything else is an error. In addition, `ACTUAL` must not be closed.
 
+`BeSent(nil)` sends `nil` to a channel whose element type can be nil, and is an error for any other.
+
 `BeSent` never blocks:
 
 - If the channel `c` is not ready to receive then `Ω(c).Should(BeSent("foo"))` will fail immediately.

@@ -31,7 +31,7 @@ func (matcher *BeSentMatcher) Match(actual any) (success bool, err error) {
 	var assignable bool
 	if matcher.Arg == nil {
 		switch elemType.Kind() {
-		case reflect.Chan, reflect.Func, reflect.Interface, reflect.Map, reflect.Pointer, reflect.Slice:
+		case reflect.Chan, reflect.Func, reflect.Interface, reflect.Map, reflect.Pointer, reflect.Slice, reflect.UnsafePointer:
 			assignable = true
 			argValue = reflect.Zero(elemType)
 		}

@@ -44,7 +44,7 @@ func (m *PointerMatcher) Match(actual any) (bool, error) {
 	// Forward the value.
 	elem := val.Elem().Interface()
 	match, err := m.Matcher.Match(elem)
-	if !match {
+	if err == nil && !match {
 		m.failure = m.Matcher.FailureMessage(elem)
 	}
 	return match, err

@@ -4,8 +4,14 @@
 
 ### Fixes
 - A failing `HaveKeyWithValue` whose expected key can't be a map key, such as a `[]byte`, now reports the failure instead of panicking, and a failing negated `HaveKeyWithValue` now shows the value as well as the key.  Thanks @AlekseyKanaev and @ump45nose! (#970, #971)
-- The failure messages of `HaveHTTPHeaderWithValue` and `Succeed` no longer panic for an actual of the wrong type.  This only shows when code calls `FailureMessage` directly, such as a custom matcher wrapping one of them.  Thanks @baimocn! (#969)
+- The failure messages of `HaveHTTPHeaderWithValue` and `Succeed` no longer panic for an actual of the wrong type.  This only showed when code called `FailureMessage` directly, such as a custom matcher wrapping one of them, or put one in `gstruct`'s `PointTo`.  Thanks @baimocn! (#969)
 - `MatchError` no longer panics when its function takes a concrete error type, such as `func(*MyError) bool`, and the actual error wraps that type or is of another one.  The function is passed the first error of its type that `errors.As` finds, and `MatchError` doesn't match if there is none.  Thanks @baimocn! (#972)
+- The failure messages of `BeAssignableToError` no longer panic when its target is `nil` or not a pointer.  `Match` already returned an error for such a target, so this only showed when code called `FailureMessage` directly, such as a custom matcher wrapping it, or put it in `gstruct`'s `PointTo`.  Thanks @garvit-pandia! (#973)
+- `BeSent(nil)` used to panic.  It now sends `nil` to a channel whose element type can be nil, such as `chan error` or `chan *int`, and returns an error for any other.  Thanks @garvit-pandia! (#974)
+- `ContainElement` used to panic when its result pointer was a typed `nil`, such as a `var found *string` passed as `found`.  It now returns an error that asks for a non-`nil` pointer.  Thanks @garvit-pandia! (#975)
+- `Receive` returns an error, instead of panicking, in two cases.  One is when its result pointer is a typed `nil`.  That is now an error even if nothing is received, or if the value received doesn't satisfy the matcher: `Expect(c).NotTo(Receive(p))` with `var p *int` and an empty `c` used to pass, and now fails.  `Receive` needs the address of a variable: declare `var v int` and pass `&v`.  The other is when it receives a `nil` from a channel of an interface type, such as a `chan any`, into a variable that can't hold that type, such as an `int`.  Thanks @garvit-pandia! (#976)
+- `MatchError(nil)` used to panic when the actual error wasn't `nil`.  It now returns the error that `MatchError` gives for any other expected value it can't use, such as an `int`.
+- `gstruct`'s `PointTo` used to ask its matcher for a failure message even when the matcher had returned an error, which could panic, as with `PointTo(BeKeyOf(nil))`.  It now just reports the error.
 
 ### Maintenance
 

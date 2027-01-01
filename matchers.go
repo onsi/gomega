@@ -260,6 +260,8 @@ func Receive(args ...any) types.GomegaMatcher {
 // Actual must be a channel (and cannot be a receive-only channel) that can sent the type of the value passed into BeSent -- anything else is an error.
 // In addition, actual must not be closed.
 //
+// BeSent(nil) sends nil to a channel whose element type can be nil, and is an error for any other.
+//
 // BeSent never blocks:
 //
 // - If the channel `c` is not ready to receive then Expect(c).Should(BeSent("foo")) will fail immediately

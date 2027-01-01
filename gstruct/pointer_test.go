@@ -23,6 +23,22 @@ var _ = Describe("PointTo", func() {
 		Expect(&i).ShouldNot(PointTo(Equal(2)))
 	})
 
+	It("should show the matcher's failure message when it does not match", func() {
+		i := 1
+		failures := InterceptGomegaFailures(func() {
+			Expect(&i).Should(PointTo(Equal(2)))
+		})
+		Expect(failures).Should(ConsistOf("Expected\n    <int>: 1\nto equal\n    <int>: 2"))
+	})
+
+	It("should report the matcher's error without asking it for a failure message", func() {
+		i := 1
+		failures := InterceptGomegaFailures(func() {
+			Expect(&i).Should(PointTo(BeKeyOf(nil)))
+		})
+		Expect(failures).Should(ConsistOf("BeKeyOf matcher needs expected to be a map type"))
+	})
+
 	It("should work with nested pointers", func() {
 		i := 1
 		ip := &i
