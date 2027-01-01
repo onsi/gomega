@@ -183,6 +183,29 @@ var _ = Describe("MatchErrorMatcher", func() {
 		})
 	})
 
+	When("the expected function is nil", func() {
+		It("should say so, with or without a description, rather than panic", func() {
+			var isFoo func(error) bool
+			failures := InterceptGomegaFailures(func() {
+				Expect(errors.New("foo")).To(MatchError(isFoo, "IsFoo"))
+				Expect(errors.New("foo")).ToNot(MatchError(isFoo, "IsFoo"))
+				Expect(errors.New("foo")).To(MatchError(isFoo))
+			})
+			message := "MatchError was passed a nil function"
+			Expect(failures).To(HaveExactElements(message, message, message))
+		})
+
+		It("should say so for a function of a concrete error type, whatever the type of the actual error", func() {
+			var isFoo func(*ComplexError) bool
+			failures := InterceptGomegaFailures(func() {
+				Expect(&ComplexError{Key: "foo"}).To(MatchError(isFoo, "IsFoo"))
+				Expect(errors.New("foo")).ToNot(MatchError(isFoo, "IsFoo"))
+			})
+			message := "MatchError was passed a nil function"
+			Expect(failures).To(HaveExactElements(message, message))
+		})
+	})
+
 	When("passed nil", func() {
 		It("should fail", func() {
 			_, err := (&MatchErrorMatcher{

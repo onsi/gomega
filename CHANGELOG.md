@@ -12,6 +12,7 @@
 - `Receive` returns an error, instead of panicking, in two cases.  One is when its result pointer is a typed `nil`.  That is now an error even if nothing is received, or if the value received doesn't satisfy the matcher: `Expect(c).NotTo(Receive(p))` with `var p *int` and an empty `c` used to pass, and now fails.  `Receive` needs the address of a variable: declare `var v int` and pass `&v`.  The other is when it receives a `nil` from a channel of an interface type, such as a `chan any`, into a variable that can't hold that type, such as an `int`.  Thanks @garvit-pandia! (#976)
 - `MatchError(nil)` used to panic when the actual error wasn't `nil`.  It now returns the error that `MatchError` gives for any other expected value it can't use, such as an `int`.
 - `gstruct`'s `PointTo` used to ask its matcher for a failure message even when the matcher had returned an error, which could panic, as with `PointTo(BeKeyOf(nil))`.  It now just reports the error.
+- `MatchError` used to panic when passed a `nil` function and a description, such as a `var isNotFound func(error) bool` that was never set.  It now returns an error saying that it was passed a `nil` function.
 
 ### Maintenance
 
