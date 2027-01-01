@@ -504,16 +504,23 @@ func (assertion *AsyncAssertion) match(matcher types.GomegaMatcher, desiredMatch
 				message += renderError(fmt.Sprintf("The function passed to %s returned the following error:", assertion.asyncType), actualErr)
 			}
 			if hasLastValidActual {
-				message += fmt.Sprintf("\nAt one point, however, the function did return successfully.\nYet, %s failed because", assertion.asyncType)
-				_, e := matcher.Match(lastValidActual)
-				if e != nil {
-					message += renderError(" the matcher returned the following error:", e)
+				message += "\nAt one point, however, the function did return successfully."
+				// matches and matcherErr come from the poll that returned lastValidActual.  The matcher isn't run again: it may answer differently, and what it remembers for its failure message is from that poll.
+				if matcherErr == nil && matches == desiredMatch {
+					message += "\nThe matcher was satisfied then."
+				} else if signal, ok := AsPollingSignalError(matcherErr); ok && signal.IsTryAgainAfter() {
+					message += "\nThe matcher was not satisfied then: " + renderError("", matcherErr)
 				} else {
-					message += " the matcher was not satisfied:\n"
-					if desiredMatch {
-						message += matcher.FailureMessage(lastValidActual)
+					message += fmt.Sprintf("\nYet, %s failed because ", assertion.asyncType)
+					if matcherErr != nil {
+						message += renderError("the matcher returned the following error:", matcherErr)
 					} else {
-						message += matcher.NegatedFailureMessage(lastValidActual)
+						message += "the matcher was not satisfied:\n"
+						if desiredMatch {
+							message += matcher.FailureMessage(lastValidActual)
+						} else {
+							message += matcher.NegatedFailureMessage(lastValidActual)
+						}
 					}
 				}
 			}
@@ -543,24 +550,27 @@ func (assertion *AsyncAssertion) match(matcher types.GomegaMatcher, desiredMatch
 		var nextPoll <-chan time.Time = nil
 		var isTryAgainAfterError = false
 
-		for _, err := range []error{actualErr, matcherErr} {
-			if pollingSignalErr, ok := AsPollingSignalError(err); ok {
-				if pollingSignalErr.IsStopTrying() {
-					if pollingSignalErr.IsSuccessful() {
-						if assertion.asyncType == AsyncAssertionTypeEventually {
-							fail("Told to stop trying (and ignoring call to Successfully(), as it is only relevant with Consistently)")
-						} else {
-							return true // early escape hatch for Consistently
-						}
+		// After an actualErr, matcherErr is left from an earlier poll, for the failure message: only a signal from this poll counts.
+		pollErr := actualErr
+		if pollErr == nil {
+			pollErr = matcherErr
+		}
+		if pollingSignalErr, ok := AsPollingSignalError(pollErr); ok {
+			if pollingSignalErr.IsStopTrying() {
+				if pollingSignalErr.IsSuccessful() {
+					if assertion.asyncType == AsyncAssertionTypeEventually {
+						fail("Told to stop trying (and ignoring call to Successfully(), as it is only relevant with Consistently)")
 					} else {
-						fail("Told to stop trying")
+						return true // early escape hatch for Consistently
 					}
-					return false
+				} else {
+					fail("Told to stop trying")
 				}
-				if pollingSignalErr.IsTryAgainAfter() {
-					nextPoll = time.After(pollingSignalErr.TryAgainDuration())
-					isTryAgainAfterError = true
-				}
+				return false
+			}
+			if pollingSignalErr.IsTryAgainAfter() {
+				nextPoll = time.After(pollingSignalErr.TryAgainDuration())
+				isTryAgainAfterError = true
 			}
 		}
 

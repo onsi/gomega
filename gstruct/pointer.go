@@ -29,23 +29,30 @@ type PointerMatcher struct {
 }
 
 func (m *PointerMatcher) Match(actual any) (bool, error) {
+	// Stored on the way out: a progress report reads m.failure while m.Matcher runs, and wants the last message.
+	failure := ""
+	defer func() { m.failure = failure }()
 	val := reflect.ValueOf(actual)
 
 	// return error if actual type is not a pointer
 	if val.Kind() != reflect.Ptr {
-		return false, fmt.Errorf("PointerMatcher expects a pointer but we have '%s'", val.Kind())
+		err := fmt.Errorf("PointerMatcher expects a pointer but we have '%s'", val.Kind())
+		failure = err.Error()
+		return false, err
 	}
 
 	if !val.IsValid() || val.IsNil() {
-		m.failure = format.Message(actual, "not to be <nil>")
+		failure = format.Message(actual, "not to be <nil>")
 		return false, nil
 	}
 
 	// Forward the value.
 	elem := val.Elem().Interface()
 	match, err := m.Matcher.Match(elem)
-	if !match {
-		m.failure = m.Matcher.FailureMessage(elem)
+	if err != nil {
+		failure = err.Error()
+	} else if !match {
+		failure = m.Matcher.FailureMessage(elem)
 	}
 	return match, err
 }
@@ -55,5 +62,8 @@ func (m *PointerMatcher) FailureMessage(_ any) (message string) {
 }
 
 func (m *PointerMatcher) NegatedFailureMessage(actual any) (message string) {
+	if val := reflect.ValueOf(actual); val.Kind() == reflect.Ptr && !val.IsNil() {
+		actual = val.Elem().Interface()
+	}
 	return m.Matcher.NegatedFailureMessage(actual)
 }

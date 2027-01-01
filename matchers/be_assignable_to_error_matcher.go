@@ -52,5 +52,12 @@ func (matcher *BeAssignableToErrorMatcher) NegatedFailureMessage(actual any) (me
 }
 
 func (matcher *BeAssignableToErrorMatcher) targetTypeName() string {
-	return reflect.TypeOf(matcher.Target).Elem().String()
+	if matcher.Target == nil {
+		return "<nil>"
+	}
+	t := reflect.TypeOf(matcher.Target)
+	if t.Kind() != reflect.Pointer {
+		return t.String()
+	}
+	return t.Elem().String()
 }

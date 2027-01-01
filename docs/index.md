@@ -1017,7 +1017,8 @@ succeeds if `ACTUAL` is a non-nil `error` that matches `EXPECTED`. `EXPECTED` mu
     - First checks if `errors.Is(ACTUAL, EXPECTED)` returns `true`
     - If not, it checks if `ACTUAL` or any of the errors it wraps (directly or indirectly) equals `EXPECTED` via `reflect.DeepEqual()`.
 - A matcher, in which case `ACTUAL.Error()` is tested against the matcher, for example `Expect(err).Should(MatchError(ContainSubstring("sprocket not found")))`  will pass if `err.Error()` has the substring "sprocket not found"
-- A function with signature `func(error) bool`.  The matcher then passes if `f(ACTUAL)` returns `true`.  If using a function in this way you are required to pass a `FUNCTION_ERROR_DESCRIPTION` argument to `MatchError` that describes the function.  This description is used in the failure message.  For example: `Expect(err).To(MatchError(os.IsNotExist, "IsNotExist))`
+- A function with signature `func(error) bool`.  The matcher then passes if `f(ACTUAL)` returns `true`.  If using a function in this way you are required to pass a `FUNCTION_ERROR_DESCRIPTION` argument to `MatchError` that describes the function.  This description is used in the failure message.  For example: `Expect(err).To(MatchError(os.IsNotExist, "IsNotExist"))`
+    - The function can also take a concrete error type, or an interface that extends `error`, for example `func(e *NotFoundErr) bool`.  It is then passed the first error of that type that `errors.As` finds in `ACTUAL`, and the matcher does not match if there is none.
 
 Any other type for `EXPECTED` is an error. It is also an error for `ACTUAL` to be nil.  Note that `FUNCTION_ERROR_DESCRIPTION` is a description of the error function, if used.  This is required when passing a function but is ignored in all other cases.
 
@@ -1142,6 +1143,8 @@ Finally, `Receive` *never* blocks.  `Eventually(c).Should(Receive())` repeatedly
 attempts to send `VALUE` to the channel `ACTUAL` without blocking.  It succeeds if this is possible.
 
 `ACTUAL` must be a channel (and cannot be a receive-only channel) that can be sent the type of the `VALUE` passed into `BeSent` -- anything else is an error. In addition, `ACTUAL` must not be closed.
+
+`BeSent(nil)` sends `nil` to a channel whose element type can be nil, and is an error for any other.
 
 `BeSent` never blocks:
 
