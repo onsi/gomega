@@ -12,6 +12,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/format"
+	"github.com/onsi/gomega/gstruct"
 )
 
 type quickMatcher struct {
@@ -317,6 +318,24 @@ var _ = Describe("Asynchronous Assertions", func() {
 
 					Ω(message).Should(Equal("Expected\n    <string>: no match\nto equal\n    <string>: match"))
 					Ω(fakeSpecContext.Cancelled).Should(BeTrue())
+				})
+
+				It("shows PointTo's message from the previous poll while its matcher is running", func() {
+					fakeSpecContext := &FakeGinkgoSpecContext{}
+					ctx := context.WithValue(context.Background(), "GINKGO_SPEC_CONTEXT", fakeSpecContext)
+					var report string
+					value, calls := 1, 0
+					ig.G.Eventually(ctx, func() *int { return &value }).WithTimeout(time.Minute).Should(gstruct.PointTo(QuickMatcher(func(_ any) (bool, error) {
+						calls += 1
+						if calls == 1 {
+							return false, nil
+						}
+						report = fakeSpecContext.Attached()
+						return true, nil
+					})))
+
+					Ω(report).Should(Equal("QM failure message: 1"))
+					Ω(ig.FailureMessage).Should(BeZero())
 				})
 
 				Context("when used with consistently", func() {
@@ -2021,6 +2040,19 @@ sprocket:
 						}))
 						expectFailure("Told to stop trying", "bam\nAt one point, however, the function did return successfully.\nYet, Eventually failed because told to try again after 1ms")
 						Ω(calls).Should(Equal(1))
+					})
+
+					It("keeps PointTo's failure message from then, though the value pointed to has changed", func() {
+						value, polls := 1, 0
+						ig.G.Eventually(func() (*int, error) {
+							polls += 1
+							if polls > 1 {
+								value = 2
+								return nil, StopTrying("bam")
+							}
+							return &value, nil
+						}).WithTimeout(time.Minute).Should(gstruct.PointTo(Equal(2)))
+						expectFailure("Told to stop trying", "bam\nAt one point, however, the function did return successfully.\nYet, Eventually failed because the matcher was not satisfied:\nExpected\n    <int>: 1\nto equal\n    <int>: 2")
 					})
 				})
 			})
