@@ -11,6 +11,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/format"
 )
 
 type quickMatcher struct {
@@ -1885,6 +1886,141 @@ sprocket:
 						Ω(ig.FailureMessage).Should(ContainSubstring("actual-err"))
 						Ω(ig.FailureMessage).Should(ContainSubstring("At one point, however, the function did return successfully.\nYet, Eventually failed because the matcher was not satisfied:\nQM failure message: 3"))
 
+					})
+				})
+
+				// The functions here count calls and stop the assertion themselves, so nothing depends on timing:
+				// the timeouts are only there to be out of the way.
+				When("that actual satisfied the matcher", func() {
+					var actualErr error
+					var succeedsOnce func() (int, error)
+					var expectFailure func(preamble string, rest string)
+
+					BeforeEach(func() {
+						actualErr = errors.New("actual-err")
+						counter := 0
+						succeedsOnce = func() (int, error) {
+							counter += 1
+							if counter > 1 {
+								return 0, actualErr
+							}
+							return 1, nil
+						}
+						expectFailure = func(preamble string, rest string) {
+							GinkgoHelper()
+							firstLine, remainder, _ := strings.Cut(ig.FailureMessage, "\n")
+							Ω(firstLine).Should(HavePrefix(preamble + " after "))
+							Ω(remainder).Should(Equal(rest))
+						}
+					})
+
+					It("does not blame the matcher when Consistently's function returns an error", func() {
+						ig.G.Consistently(succeedsOnce).WithTimeout(time.Minute).Should(Equal(1))
+						expectFailure("Failed", "The function passed to Consistently returned the following error:\n"+
+							format.Object(actualErr, 1)+
+							"\nAt one point, however, the function did return successfully.\nThe matcher was satisfied then.")
+					})
+
+					It("does not blame the matcher when Consistently's assertion is negated", func() {
+						ig.G.Consistently(succeedsOnce).WithTimeout(time.Minute).ShouldNot(Equal(2))
+						expectFailure("Failed", "The function passed to Consistently returned the following error:\n"+
+							format.Object(actualErr, 1)+
+							"\nAt one point, however, the function did return successfully.\nThe matcher was satisfied then.")
+					})
+
+					It("does not blame the matcher when Eventually has yet to pass repeatedly", func() {
+						actualErr = StopTrying("bam")
+						ig.G.Eventually(succeedsOnce).WithTimeout(time.Minute).MustPassRepeatedly(3).Should(Equal(1))
+						expectFailure("Told to stop trying", "bam\nAt one point, however, the function did return successfully.\nThe matcher was satisfied then.")
+					})
+
+					It("does not blame the matcher when a negated Eventually has yet to pass repeatedly", func() {
+						actualErr = StopTrying("bam")
+						ig.G.Eventually(succeedsOnce).WithTimeout(time.Minute).MustPassRepeatedly(3).ShouldNot(Equal(2))
+						expectFailure("Told to stop trying", "bam\nAt one point, however, the function did return successfully.\nThe matcher was satisfied then.")
+					})
+
+					It("still blames the matcher when the value did not satisfy it", func() {
+						actualErr = StopTrying("bam")
+						ig.G.Eventually(succeedsOnce).WithTimeout(time.Minute).ShouldNot(Equal(1))
+						expectFailure("Told to stop trying", "bam\nAt one point, however, the function did return successfully.\nYet, Eventually failed because the matcher was not satisfied:\nExpected\n    <int>: 1\nnot to equal\n    <int>: 1")
+					})
+
+					It("goes by the answer the matcher gave then, without asking it again", func() {
+						calls := 0
+						ig.G.Consistently(succeedsOnce).WithTimeout(time.Minute).Should(QuickMatcher(func(_ any) (bool, error) {
+							calls += 1
+							return calls == 1, nil
+						}))
+						expectFailure("Failed", "The function passed to Consistently returned the following error:\n"+
+							format.Object(actualErr, 1)+
+							"\nAt one point, however, the function did return successfully.\nThe matcher was satisfied then.")
+						Ω(calls).Should(Equal(1))
+					})
+
+					It("does not blame Receive for having taken the value off the channel", func() {
+						c := make(chan int, 1)
+						ig.G.Consistently(func() (chan int, error) {
+							_, err := succeedsOnce()
+							if err == nil {
+								c <- 1
+							}
+							return c, err
+						}).WithTimeout(time.Minute).Should(Receive())
+						expectFailure("Failed", "The function passed to Consistently returned the following error:\n"+
+							format.Object(actualErr, 1)+
+							"\nAt one point, however, the function did return successfully.\nThe matcher was satisfied then.")
+					})
+
+					It("does not ask the matcher again for a progress report", func() {
+						fakeSpecContext := &FakeGinkgoSpecContext{}
+						ctx := context.WithValue(context.Background(), "GINKGO_SPEC_CONTEXT", fakeSpecContext)
+						var report string
+						polls, calls := 0, 0
+						ig.G.Eventually(ctx, func() (int, error) {
+							polls += 1
+							switch polls {
+							case 1:
+								return 1, nil
+							case 2:
+								return 0, actualErr
+							}
+							report = fakeSpecContext.Attached()
+							return 0, StopTrying("bam")
+						}).MustPassRepeatedly(2).Should(QuickMatcher(func(_ any) (bool, error) {
+							calls += 1
+							return true, nil
+						}))
+						Ω(report).Should(Equal("The function passed to Eventually returned the following error:\n" +
+							format.Object(actualErr, 1) +
+							"\nAt one point, however, the function did return successfully.\nThe matcher was satisfied then."))
+						Ω(calls).Should(Equal(1))
+					})
+
+					It("reports the error the matcher returned then, even if it would not return it again", func() {
+						actualErr = StopTrying("bam")
+						matcherErr := errors.New("matcher-err")
+						calls := 0
+						ig.G.Eventually(succeedsOnce).WithTimeout(time.Minute).Should(QuickMatcher(func(_ any) (bool, error) {
+							calls += 1
+							if calls == 1 {
+								return false, matcherErr
+							}
+							return true, nil
+						}))
+						expectFailure("Told to stop trying", "bam\nAt one point, however, the function did return successfully.\nYet, Eventually failed because the matcher returned the following error:\n"+
+							format.Object(matcherErr, 1))
+					})
+
+					It("reports a polling signal the matcher returned then, set apart from the text before it", func() {
+						actualErr = StopTrying("bam")
+						calls := 0
+						ig.G.Eventually(succeedsOnce).WithTimeout(time.Minute).Should(QuickMatcher(func(_ any) (bool, error) {
+							calls += 1
+							return false, TryAgainAfter(time.Millisecond)
+						}))
+						expectFailure("Told to stop trying", "bam\nAt one point, however, the function did return successfully.\nYet, Eventually failed because told to try again after 1ms")
+						Ω(calls).Should(Equal(1))
 					})
 				})
 			})

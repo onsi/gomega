@@ -14,6 +14,7 @@
 - `gstruct`'s `PointTo` used to ask its matcher for a failure message even when the matcher had returned an error, which could panic, as with `PointTo(BeKeyOf(nil))`.  It now just reports the error.
 - `MatchError` used to panic when passed a `nil` function and a description, such as a `var isNotFound func(error) bool` that was never set.  It now returns an error saying that it was passed a `nil` function.
 - `BeNil()` used to fail for a `nil` `unsafe.Pointer`.  It now succeeds, so `NotTo(BeNil())`, which used to pass for one, now fails.
+- When the function passed to `Consistently` or `Eventually` started returning an error, Gomega used to run the matcher again on the last value the function had returned.  The failure could then say that `the matcher was not satisfied` when it had been, with messages such as `Expected 1 to equal 1`, or, for `Receive`, because the value was already off the channel.  It now reports what the matcher made of that value the first time, without running it again.
 
 ### Maintenance
 
